@@ -9,6 +9,7 @@ import { rebuildAnalytics } from "@contentbee/engine";
 import { makeAccount, makePost } from "@contentbee/db/testing";
 import { mockControls } from "@contentbee/shared/platforms/mock/adapter";
 import { ContentItemSchema, TelegramLinkCodeSchema, TelegramMessageSchema, TelegramStatusSchema } from "@contentbee/shared/contract";
+import { registry } from "@contentbee/shared/platforms/registry";
 import { reportsTick, type InlineButton } from "@contentbee/telegram";
 import { eq } from "drizzle-orm";
 import { uuidv7 } from "@contentbee/config";
@@ -17,6 +18,8 @@ import { Agent, makeHarness, signUp, teamWorkspace, TG_BOT, TG_SECRET, type Harn
 
 const run = process.env.TEST_INFRA === "1";
 const TOMORROW = "2026-04-07T18:00";
+/** (LI1) A platform with its own way of writing. */
+const OWN = registry.enabled().find((m) => m.writing)!;
 const draft = (over: Record<string, unknown> = {}) => ({ title: "Spring hello", platforms: ["facebook", "instagram"], versions: {}, scheduledAt: TOMORROW, ...over });
 
 describe.skipIf(!run)("Telegram bot (B9)", () => {
@@ -89,12 +92,14 @@ describe.skipIf(!run)("Telegram bot (B9)", () => {
   };
   const buttonsOf = (chatId: number) => (h.tg.to(chatId).at(-1)?.buttons ?? []).flat().map((b) => b.text);
 
-  async function reviewPost(t: Team, caption = "Fresh linen for warm days.") {
+  /** `own`: the post also goes to a platform with its own way of writing, with this text of its own (LI1). */
+  async function reviewPost(t: Team, caption = "Fresh linen for warm days.", own?: string) {
     const a = t.as("editor");
     const made = ContentItemSchema.parse((await a.post("/v1/posts", { start: "blank" })).json());
-    const versions = { facebook: { captions: { en: caption }, hashtags: [], ratio: "4:5" }, instagram: { captions: { en: caption }, hashtags: [], ratio: "4:5" } };
-    expect((await a.put(`/v1/posts/${made.id}`, draft({ versions }))).statusCode).toBe(200);
-    const sent = await a.post(`/v1/posts/${made.id}/submit`, draft({ versions }));
+    const versions = { facebook: { captions: { en: caption }, hashtags: [], ratio: "4:5" }, instagram: { captions: { en: caption }, hashtags: [], ratio: "4:5" }, ...(own ? { [OWN.id]: { captions: { en: own }, hashtags: [], ratio: "4:5" } } : {}) };
+    const body = draft({ versions, platforms: Object.keys(versions) });
+    expect((await a.put(`/v1/posts/${made.id}`, body)).statusCode).toBe(200);
+    const sent = await a.post(`/v1/posts/${made.id}/submit`, body);
     expect(sent.statusCode, sent.body).toBe(200);
     expect(sent.json().status).toBe("review");
     return ContentItemSchema.parse(sent.json());
@@ -332,6 +337,33 @@ describe.skipIf(!run)("Telegram bot (B9)", () => {
       expect(lastText(t.chat.owner)).toMatch(/isn't one of your caption languages/);
       const asked = (await audits(t.ws.id)).filter((a) => a.via === "telegram" && a.what.startsWith("Asked for a change"));
       expect(asked.length).toBeGreaterThanOrEqual(3);
+    });
+
+    it("(LI1) a platform's own text is shown in the preview, changed as itself, and put back by ↩️ Undo", async () => {
+      resetLinkTries();
+      const t = await team();
+      await link(t, "owner");
+      const usual = "Fresh linen for warm days. Soft, light and made to last all summer long.";
+      const own = "Most of us sit in warm rooms all day.\n\nLinen lets the air through, so a long day stays comfortable. It also gets softer with every wash.\n\nWhat do you wear to work in summer?";
+      const p = await reviewPost(t, usual, own);
+      expect(lastText(t.chat.owner)).toContain(`${usual}\n\nThe text for ${OWN.name}:\n${own}\n\nNew post for Facebook, Instagram, and ${OWN.name} · `);
+
+      await say(t.chat.owner, "make it shorter");
+      const changed = await post(t, p.id);
+      const text = (item: typeof p, pf: string) => item.versions![pf as "facebook"]!.captions.en;
+      expect(text(changed, "facebook")).not.toBe(usual);
+      expect(text(changed, "instagram")).toBe(text(changed, "facebook"));
+      // its own text, shorter; never the other platforms' text
+      expect(text(changed, OWN.id).length).toBeLessThan(own.length);
+      expect(text(changed, OWN.id)).toMatch(/^Most of us sit in warm rooms/);
+      const reply = lastText(t.chat.owner);
+      expect(reply).toContain(`“${text(changed, "facebook")}”`);
+      expect(reply).toContain(`The text for ${OWN.name}:\n“${text(changed, OWN.id)}”`);
+      expect(reply).toMatch(/Quality \d+\/100|Needs a person/);
+
+      await tap(t.chat.owner, "↩️ Undo");
+      const back = await post(t, p.id);
+      expect(["facebook", "instagram", OWN.id].map((pf) => text(back, pf))).toEqual([usual, usual, own]);
     });
 
     it("🕒 Change time offers times ahead and moves the post; 🖼 New image sends a new preview", async () => {

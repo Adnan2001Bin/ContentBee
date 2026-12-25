@@ -16,6 +16,8 @@ import {
   SaveTrendsInputSchema,
   TrendStatusSchema,
   TrendSuggestionSchema,
+  PlatformNoticeInputSchema,
+  ScanInputSchema,
   ScanOutSchema,
   LinkBrowserAccountInputSchema,
   AcceptInviteInputSchema,
@@ -474,8 +476,10 @@ export const browserRoutes = [
   defineRoute({ id: "browser.disconnect", area: "browser", method: "DELETE", path: "/v1/browser/devices/:id", access: "manage", out: IdOutSchema, errors: [...U, "not_found"] }),
   /** "Pause browser posting" / resume. */
   defineRoute({ id: "browser.pause", area: "browser", method: "POST", path: "/v1/browser/pause", access: "manage", in: PauseBrowserInputSchema, out: BrowserStatusSchema, errors: [...U] }),
-  /** Asks the online browsers for the Pages and accounts they can post to. */
-  defineRoute({ id: "browser.scan", area: "browser", method: "POST", path: "/v1/browser/scan", access: "manage", out: ScanOutSchema, errors: [...U, "invalid"], limit: { max: 20, window: "10 minutes" } }),
+  /** (LI1) Accepts a platform's own risk notice (needed before the extension opens that platform for this workspace). */
+  defineRoute({ id: "browser.notice", area: "browser", method: "POST", path: "/v1/browser/notice", access: "manage", in: PlatformNoticeInputSchema, out: BrowserStatusSchema, errors: [...U, "invalid"] }),
+  /** Asks the online browsers for the Pages and accounts they can post to (on one platform, or on all). */
+  defineRoute({ id: "browser.scan", area: "browser", method: "POST", path: "/v1/browser/scan", access: "manage", in: ScanInputSchema, out: ScanOutSchema, errors: [...U, "invalid"], limit: { max: 20, window: "10 minutes" } }),
   /** Links an account the extension found (one per platform, replacing the old one). On-hold posts go back. */
   defineRoute({ id: "browser.link", area: "browser", method: "POST", path: "/v1/browser/accounts", access: "manage", in: LinkBrowserAccountInputSchema, out: AddAccountOutSchema, errors: [...U, "invalid", "not_found"] }),
 ] as const;

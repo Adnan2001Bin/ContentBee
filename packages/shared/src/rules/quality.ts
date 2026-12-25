@@ -157,7 +157,7 @@ export function qualityChecks(i: GateInput): GateCheck[] {
   // (I1) the owner's own photos: each platform's rules for each photo (never changed), or the ask for one
   else if (i.ownImages) out.push(...ownPhotoLines(i));
   else if (ph && ph.width && ph.height && !shapeFits(ph.width, ph.height, ratios))
-    out.push({ label: `Your photo fits ${i.manifest.name}`, status: "fail", note: `It is ${ph.width}×${ph.height}; ${i.manifest.name} takes ${ratios.join(", ")}. Crop it and upload it again.` });
+    out.push({ label: `Your photo fits ${i.manifest.name}`, status: i.manifest.media.image?.crops ? "warn" : "fail", note: `It is ${ph.width}×${ph.height}; ${i.manifest.name} takes ${ratios.join(", ")}. Crop it and upload it again.` });
   else out.push(ratios.includes(i.ratio) ? { label: `Image ratio fits ${i.manifest.name} (${i.ratio})`, status: "pass" }
     : { label: `Image ratio fits ${i.manifest.name}`, status: "fail", note: `${i.manifest.name} takes ${ratios.join(", ")}`, fix: "ratio", fixLabel: `Use ${ratios[0]}` });
   // A version with no words (empty, or only hashtags) can't be sent (live 2026-12-22); a story needs none.

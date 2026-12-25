@@ -1,10 +1,12 @@
 /* B9 unit tests: the keyboard by role, callback data, links in text vs buttons, quiet hours, the report hour, and the
-   Bot API client (token in the url only, 429 retried once, 403 = blocked, long texts cut, photos as multipart). */
+   Bot API client (token in the url only, 429 retried once, 403 = blocked, long texts cut, photos as multipart).
+   (LI1) A preview's texts give way before its lines do. */
 import { describe, expect, it, vi } from "vitest";
 import { APPROVE_BUTTONS } from "@contentbee/shared/rules/telegram";
 import { HttpBotClient, TelegramError } from "../client";
-import { inQuietHours } from "../bot";
-import { callbackData, keyboard, mayUse, parseCallback, textWithLink } from "../render";
+import { inQuietHours, platformNames } from "../bot";
+import { CAPTION_MAX, TEXT_MAX } from "../client";
+import { callbackData, cutAtWord, keyboard, mayUse, parseCallback, previewMessage, textWithLink } from "../render";
 import { reportTime, waitingText } from "../reports";
 
 const ID = "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b";
@@ -45,6 +47,58 @@ describe("keyboard", () => {
     expect(mayUse("owner", "retry")).toBe(true);
     expect(mayUse("viewer", "open")).toBe(true);
     expect(mayUse("viewer", "reject")).toBe(false);
+  });
+});
+
+describe("a preview (LI1)", () => {
+  const LINES = "New post for A, B, and C · Tue, 18:00 · Quality 92/100\n⚠️ A person must look at this one.";
+  const MORE = "The texts are too long to show here.";
+  const long = "One plain sentence about planning the week together. ".repeat(40).trim();
+
+  it("shows the title, the text, the other platform's own text and the lines about the post", () => {
+    const m = previewMessage({ title: "Team plan", texts: [{ text: "Short text." }, { label: "The text for C:", text: "Its own, longer text." }], lines: LINES, more: MORE, max: CAPTION_MAX });
+    expect(m).toEqual({ cut: false, text: `📝 Team plan\n\nShort text.\n\nThe text for C:\nIts own, longer text.\n\n${LINES}` });
+    // no caption yet: no empty lines for it
+    expect(previewMessage({ title: "Team plan", texts: [{ text: "" }], lines: LINES, more: MORE, max: CAPTION_MAX }).text).toBe(`📝 Team plan\n\n${LINES}`);
+  });
+
+  it("texts that don't fit are cut at a word, the longest first; the lines stay whole, and it says so", () => {
+    const short = "Short text for the usual platforms.";
+    for (const max of [CAPTION_MAX, TEXT_MAX - 200]) {
+      const own = long + "\n\n" + long + "\n\n" + long;
+      const { text, cut } = previewMessage({ title: "Team plan", texts: [{ text: short }, { label: "The text for C:", text: own }], lines: LINES, more: MORE, max });
+      expect(cut).toBe(true);
+      expect(text.length).toBeLessThanOrEqual(max);
+      expect(text.length).toBeGreaterThan(max - 60);
+      expect(text.endsWith(`…\n\n${MORE}\n\n${LINES}`)).toBe(true);
+      expect(text).toContain(`${short}\n\nThe text for C:\nOne plain sentence`);
+      // cut between words
+      expect(own.startsWith(text.split("The text for C:\n")[1].split("…")[0])).toBe(true);
+      expect(text).toMatch(/[\p{L}.]…/u);
+    }
+    // two long texts share the room
+    const two = previewMessage({ title: "T", texts: [{ text: long }, { label: "C:", text: long }], lines: LINES, more: MORE, max: CAPTION_MAX }).text;
+    const [first, second] = [two.split("\n\nC:")[0].length, two.split("C:\n")[1].split("…")[0].length];
+    expect(Math.abs(first - second)).toBeLessThan(40);
+  });
+
+  it("a text is cut at a word in any script, never inside a character", () => {
+    expect(cutAtWord("Plan the week together", 100)).toBe("Plan the week together");
+    expect(cutAtWord("Plan the week together", 16)).toBe("Plan the week…");
+    const bangla = "সপ্তাহের কাজ একসাথে গুছিয়ে নিন";
+    const cut = cutAtWord(bangla, 20);
+    expect(bangla.startsWith(cut.slice(0, -1))).toBe(true);
+    expect(bangla[cut.length - 1]).toBe(" ");
+    // one long word, and emoji: no half character
+    expect(cutAtWord("x".repeat(50), 10)).toBe(`${"x".repeat(9)}…`);
+    expect(cutAtWord("🐝".repeat(20), 10)).toMatch(/^(🐝)+…$/u);
+    expect(cutAtWord("abc", 1)).toBe("");
+  });
+
+  it("lists platforms as a sentence would", () => {
+    expect(platformNames(["facebook"])).toBe("Facebook");
+    expect(platformNames(["facebook", "instagram"])).toBe("Facebook and Instagram");
+    expect(platformNames(["facebook", "instagram", "linkedin"])).toBe("Facebook, Instagram, and LinkedIn");
   });
 });
 

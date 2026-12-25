@@ -7,6 +7,9 @@ import { rewrite } from "@contentbee/shared/rules/studio";
 import { RECOMMENDED_RULES } from "@contentbee/shared/rules/automation";
 import { languages } from "@contentbee/shared/markets/languages";
 import { AFTER_CHANGE_BUTTONS, APPROVE_TEXT_BUTTON, approveButtonsFor, appendSentence, changeIntro, keepWhen, LINK_CODE_MINUTES, parseInstruction, reasonButtons, timeOptions as tgTimeOptions } from "@contentbee/shared/rules/telegram";
+import { chatTexts } from "@contentbee/shared/rules/telegram-chat";
+import { textGroups, undoneTexts, undoTexts, versionTexts } from "@contentbee/shared/rules/writing";
+import { platformNames } from "@contentbee/shared/rules/registry-text";
 import { registry } from "@contentbee/shared/platforms/registry";
 import type { PlatformId } from "@contentbee/shared/platforms/types";
 import { askText, MEDIA_ASK_HOURS, needAction, needText, ownPhotosOf, photoWarnings, postMediaNeed, textPostCaption, textPostNote, textPostPlan } from "@contentbee/shared/rules/own-photo";
@@ -23,7 +26,7 @@ const findPost = (id: string): ContentItem => {
   if (!p) throw new ApiError("That post no longer exists.", "not_found");
   return p;
 };
-const names = (p: ContentItem) => p.platforms.map((x) => registry.manifest(x).name).join(" and ");
+const names = (p: ContentItem) => platformNames(p.platforms);
 
 /** (I1) What the demo's post still needs from the owner: the demo runs with the image engine off, like production. */
 export const mockNeed = (p: ContentItem) => postMediaNeed(p, false, (id) => registry.manifest(id));
@@ -134,9 +137,17 @@ function preview(p: ContentItem, text?: string, imageSeed?: number) {
   return say({ kind: "preview", postId: p.id, text: (text ?? `New post for ${names(p)} · ${fmt().when(p.scheduledAt)} · Quality ${p.score ?? "–"}/100`) + needLine + warnings, buttons: approveButtonsFor({ format: p.format, hasVideo: p.media?.some((x) => x.kind === "video"), imageEngine: false, needsMedia: !!need && need.kind !== "video", textOk }), imageSeed, ...(need && need.kind !== "video" ? { link: { href: `/app/studio/${p.id}`, label: needAction(need) } } : {}) });
 }
 
-function setCaption(p: ContentItem, text: string, lang = getDb().workspace.languages.default) {
-  p.captions = { ...p.captions, [lang]: text };
-  for (const v of Object.values(p.versions ?? {})) if (v) v.captions = { ...v.captions, [lang]: text };
+/** Makes the asked change on each text of the post, as the real bot does (LI1): the one the chat shows and the own text
+ *  of a platform with its own way of writing. Returns the shown text and the other ones, for the reply. */
+function changeTexts(p: ContentItem, from: string, to: string, edit: (text: string, now: string | undefined) => string) {
+  const made = textGroups(versionTexts(p), from).map((g) => ({ ...g, text: edit(g.text, (p.versions?.[g.platforms[0]]?.captions ?? p.captions)[to]) }));
+  for (const g of made) for (const pf of g.platforms) {
+    const v = p.versions?.[pf];
+    if (v) v.captions = { ...v.captions, [to]: g.text };
+  }
+  const shown = made[0]?.text ?? "";
+  p.captions = { ...p.captions, [to]: shown };
+  return { shown, others: made.slice(1).map((g) => `\n\n${chatTexts("en").ownText(platformNames(g.platforms))}\n“${g.text}”`).join("") };
 }
 
 const timeOptions = (p: ContentItem): TelegramButton[] => tgTimeOptions(nowWall(), p.scheduledAt, (t) => fmt().when(t));
@@ -232,7 +243,11 @@ export const telegramApi = {
           break;
         }
         case "undo":
-          if (m.undo && p) { p.captions = { ...m.undo }; for (const v of Object.values(p.versions ?? {})) if (v) v.captions = { ...m.undo }; }
+          if (m.undo && p) {
+            const undo = m.undo;
+            p.captions = undoneTexts(undo, p.platforms[0]);
+            for (const [pf, v] of Object.entries(p.versions ?? {})) if (v) v.captions = undoneTexts(undo, pf);
+          }
           addAudit(me().name, "telegram", `Undid the last change on “${p?.title}”`);
           markDone(m, "info", "↩️ Back to the earlier version");
           break;
@@ -279,9 +294,8 @@ export const telegramApi = {
       const ws = db.workspace;
       const prod = p.productId ? db.products.find((x) => x.id === p.productId) : undefined;
       const price = prod ? captionPrice(prod, ws.region, ws.category, ws.languages.default) : null;
-      const base = p.captions[ws.languages.default] ?? "";
       const ins = parseInstruction(q, { scheduledAt: p.scheduledAt, nowWall: nowWall(), defaultLanguage: ws.languages.default, captionLanguages: ws.languages.captions });
-      const before = { ...p.captions };
+      const before = undoTexts(versionTexts(p));
       if (ins.kind === "past") { say({ kind: "bot", text: "That time has already passed today. Pick a later time." }); return db.telegram.map(withState); }
       if (ins.kind === "time") {
         const was = p.scheduledAt;
@@ -296,16 +310,12 @@ export const telegramApi = {
           say({ kind: "bot", text: `${lang.native} isn't one of your caption languages yet. Add it in the app (Business brain → Brand kit), then I can write it.` });
           return db.telegram.map(withState);
         }
-        const cap = p.captions[lang.code] || rewrite(base, "translate", { price, region: ws.region, source: base });
-        setCaption(p, cap, lang.code);
-        say({ kind: "bot", postId: p.id, text: `✏️ Here it is in ${lang.native}:
-“${cap}”`, buttons: AFTER_CHANGE_BUTTONS, undo: before });
+        const { shown, others } = changeTexts(p, ws.languages.default, lang.code, (base, now) => now || rewrite(base, "translate", { price, region: ws.region, source: base }));
+        say({ kind: "bot", postId: p.id, text: `${chatTexts("en").inLanguage(lang.native, shown)}${others}`, buttons: AFTER_CHANGE_BUTTONS, undo: before });
         return db.telegram.map(withState);
       }
-      const cap = editWords(base, ws.category, (b) => (ins.kind === "append" ? appendSentence(b, ins.text) : ins.steps.reduce((t, k) => rewrite(t, k, { price, region: ws.region }), b)));
-      setCaption(p, cap);
-      say({ kind: "bot", postId: p.id, text: `${changeIntro(ins.kind === "append" ? [] : ins.steps, !!price)}
-“${cap}”`, buttons: AFTER_CHANGE_BUTTONS, undo: before });
+      const { shown, others } = changeTexts(p, ws.languages.default, ws.languages.default, (base) => editWords(base, ws.category, (b) => (ins.kind === "append" ? appendSentence(b, ins.text) : ins.steps.reduce((t, k) => rewrite(t, k, { price, region: ws.region }), b))));
+      say({ kind: "bot", postId: p.id, text: `${changeIntro(ins.kind === "append" ? [] : ins.steps, !!price)}\n“${shown}”${others}`, buttons: AFTER_CHANGE_BUTTONS, undo: before });
       return db.telegram.map(withState);
     }, "Telegram didn't answer. Try again in a moment."),
 

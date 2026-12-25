@@ -74,7 +74,9 @@ export function ownPhotoChecks(m: PlatformManifest, format: Format, p: OwnPhotoF
     const shape = shapeName(p.width, p.height);
     out.push(shapeInRange(p.width, p.height, rule.ratios)
       ? { label: `${which} fits ${m.name} (${shape})`, status: "pass" }
-      : { label: `${which} fits ${m.name}`, status: "fail", note: `${place} must be ${shapeRange(rule.ratios)}; ${thisOne} ${shape}.` });
+      // (LI1) a platform that crops other shapes itself takes the photo: a tip, not a refusal
+      : rule.crops ? { label: `${which} fits ${m.name}`, status: "warn", note: `${place} should be ${shapeRange(rule.ratios)}; ${thisOne} ${shape}, so ${m.name} crops it.` }
+        : { label: `${which} fits ${m.name}`, status: "fail", note: `${place} must be ${shapeRange(rule.ratios)}; ${thisOne} ${shape}.` });
   }
   if (p.bytes > rule.maxMB * MB) out.push({ label: `${which} file size fits ${m.name}`, status: "fail", note: `${place} can be up to ${rule.maxMB} MB; ${thisOne} ${mbText(p.bytes)}.` });
   const type = photoType(p.mime);

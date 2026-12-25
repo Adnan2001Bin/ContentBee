@@ -13,6 +13,7 @@ import { isSoftware } from "@contentbee/shared/rules/business-kind";
 import { capMessage, capPeriods, type CapScope } from "@contentbee/shared/rules/ai";
 import { editProblem, postLink, type AiFallback } from "@contentbee/shared/rules/captions";
 import { calmer } from "@contentbee/shared/rules/studio";
+import { ownWriting } from "@contentbee/shared/rules/writing";
 import { HttpError } from "../errors";
 import type { WorkspaceCtx } from "../plugins/contract";
 import type { ServiceDeps } from "./common";
@@ -159,13 +160,15 @@ export async function textEditResult(deps: ServiceDeps, ctx: WorkspaceCtx, e: Te
   if (!aiOn(deps)) return { text: null, fallback: "off", capScope: null };
   const ai = deps.ai;
   const now = deps.clock.now();
+  // (LI1) the caption of one platform with its own way of writing is edited in that way (one for several isn't theirs)
+  const way = e.platforms.length === 1 ? (ownWriting(e.platforms)[0] ?? null) : null;
   const prep = await withWorkspace(deps.db, ctx.workspaceId, async (s) => {
     const brain = await loadBrain(s);
     const p = e.productId ? await productsRepo.get(s, e.productId) : null;
     const hash = createHash("sha256").update(JSON.stringify([e.kind, e.text, e.source ?? "", e.instruction ?? "", e.lang, e.productId ?? "", [...e.platforms].sort(), e.hashtags ?? []])).digest("hex").slice(0, 32);
     // (BT1) a software business's captions are edited by the software rules, with their link kept under them
     const business = softwareBusiness(brain.data);
-    const key = `rewrite:${hash}:${brain.version}:${rewritePromptVersion(!!business)}:${ai.provider.modelFor("fast")}`;
+    const key = `rewrite:${hash}:${brain.version}:${rewritePromptVersion(!!business, !!way)}:${ai.provider.modelFor("fast")}`;
     return { brain, business, link: postLink(p, brain.data.website), product: p ? toTextProduct(p) : null, key, hit: await aiRepo.cacheGet<string>(s, key, now) };
   });
   // A3 fix: "More professional" never keeps emoji, even from an answer cached before the fix.
@@ -178,7 +181,7 @@ export async function textEditResult(deps: ServiceDeps, ctx: WorkspaceCtx, e: Te
     const r = await editCaption(
       ai,
       { workspaceId: ctx.workspaceId, memberId: ctx.member.id, requestId: String(ctx.req.id) },
-      { kind: e.kind, text: e.text, source: e.source, instruction: e.instruction, calmer: e.calmer, lang: e.lang, max, hashtags: e.hashtags ?? [], facts: { product: prep.product, region: { currency: d.currency, locale: d.locale }, banned: d.banned, languages: [...new Set([d.defaultLanguage, ...d.captionLanguages])], ...(prep.business ? { business: prep.business, link: prep.link } : {}) } },
+      { kind: e.kind, text: e.text, source: e.source, instruction: e.instruction, calmer: e.calmer, lang: e.lang, max, hashtags: e.hashtags ?? [], writing: way, facts: { product: prep.product, region: { currency: d.currency, locale: d.locale }, banned: d.banned, languages: [...new Set([d.defaultLanguage, ...d.captionLanguages])], ...(prep.business ? { business: prep.business, link: prep.link } : {}) } },
       prep.brain.text,
       { signal: AbortSignal.timeout(EDIT_TIMEOUT_MS) },
     );

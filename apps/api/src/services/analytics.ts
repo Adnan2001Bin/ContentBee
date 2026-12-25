@@ -1,7 +1,7 @@
 /* Analytics (api.md §2.8, B10): read from the rollups, best-time grid and insights the worker builds from collected
    metrics (engine `rebuildIn`). The CSV and the weekly PDF are made here; nothing is fetched from a platform on a
    page view. */
-import { analyticsRepo, automationRepo, insightsRepo, learningRepo, withWorkspace, workspacesRepo, type ScopedTx } from "@contentbee/db";
+import { accountsRepo, analyticsRepo, automationRepo, insightsRepo, learningRepo, withWorkspace, workspacesRepo, type ScopedTx } from "@contentbee/db";
 import { startLearning, type JobView } from "@contentbee/ai";
 import { analyticsPlace, insightExplanation, LEARN_DAYS, metricPosts, resultsFor, weeklyReportFor } from "@contentbee/engine";
 import { registry } from "@contentbee/shared/platforms/registry";
@@ -9,6 +9,7 @@ import type { PlatformId } from "@contentbee/shared/platforms/types";
 import { firstWeek as firstWeekOf, formatName, lift, resultsCsv, type FirstWeek, type Period, type PeriodResults } from "@contentbee/shared/rules/analytics";
 import { wallTimeToInstant } from "@contentbee/shared/rules/format";
 import { kpiDelta, kpiValue } from "@contentbee/shared/rules/kpi";
+import { platformsInUse } from "@contentbee/shared/rules/workspace-platforms";
 import { addDays } from "@contentbee/shared/rules/region";
 import { weeklyReportPdf } from "@contentbee/shared/rules/report-pdf";
 import { INSIGHTS_DEFAULTS, onlineText } from "@contentbee/shared/rules/insights";
@@ -153,7 +154,9 @@ export function exportCsv(d: ServiceDeps, ctx: WorkspaceCtx, q: PeriodQuery): Pr
   return withWorkspace(d.db, ctx.workspaceId, async (s) => {
     const p = await analyticsPlace(s, d.clock.now());
     const only = platformsOf(q);
-    const platforms = registry.enabled().filter((m) => !only || only.includes(m.id)).map((m) => ({ id: m.id, name: m.name }));
+    // (LI1) the workspace's own platforms, and any other its results still have
+    const mine = platformsInUse((await accountsRepo.list(s)).map((a) => a.platform), p.days.map((x) => x.platform));
+    const platforms = mine.filter((id) => !only || only.includes(id)).map((id) => ({ id, name: registry.manifest(id).name }));
     // A byte-order mark so spreadsheet apps read the names as UTF-8.
     const csv = `\uFEFF${resultsCsv(resultsFor(p, q.period, only), platforms)}`;
     return { body: Buffer.from(csv, "utf8"), mime: "text/csv; charset=utf-8", filename: `contentbee-results-${q.period}-days-${p.today}.csv` };

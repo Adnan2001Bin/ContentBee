@@ -4,8 +4,9 @@
 export const HOSTS = {
   facebook: ["www.facebook.com", "facebook.com", "m.facebook.com", "business.facebook.com", "web.facebook.com"],
   instagram: ["www.instagram.com", "instagram.com"],
+  linkedin: ["www.linkedin.com", "linkedin.com"],
 } as const;
-export const AVATAR = [/\.fbcdn\.net$/, /\.cdninstagram\.com$/, /^scontent[\w.-]*\.(xx\.)?fbcdn\.net$/];
+export const AVATAR = [/\.fbcdn\.net$/, /\.cdninstagram\.com$/, /^scontent[\w.-]*\.(xx\.)?fbcdn\.net$/, /^media\.licdn\.com$/, /^media-exp\d*\.licdn\.com$/];
 
 export function onPlatform(url: string, platform: keyof typeof HOSTS): boolean {
   try {

@@ -6,14 +6,18 @@
 
    Picking a browser: an online device linked to the workspace whose last account scan holds the account (else one
    that hasn't scanned yet). None online, the workspace paused, or the kill switch off → a WAIT code: the job waits
-   without using a try and fails after the grace window with a clear sentence (engine `browserWait`). */
+   without using a try and fails after the grace window with a clear sentence (engine `browserWait`).
+
+   (LI1) A platform whose only route is the browser goes this way whatever the workspace chose for the others, and on a
+   server without the browser route it waits as switched off: never a stand-in's made-up post. */
 import { createHash } from "node:crypto";
 import type { BrowserRouteConfig } from "@contentbee/config";
 import { browserRepo, publishingRepo, withSystem, withWorkspace, workspacesRepo, type ScopedTx } from "@contentbee/db";
+import { formatOn } from "@contentbee/shared/platforms/formats";
 import { registry } from "@contentbee/shared/platforms/registry";
 import type { ConnectedAccount, PlatformAdapter, PlatformId, PlatformPost, PostMetrics, PublishResult, PublishRoute } from "@contentbee/shared/platforms/types";
-import { parseResult, type ErrorCode, type JobBody, type PublishData } from "@contentbee/shared/rules/browser-protocol";
-import { deviceOnline, errorOutcome, metricsFromPage, platformRoute, routeOf, waitText, type WaitCode } from "@contentbee/shared/rules/browser-route";
+import { extensionKnows, parseResult, type BrowserPlatform, type ErrorCode, type JobBody, type PublishData } from "@contentbee/shared/rules/browser-protocol";
+import { deviceOnline, errorOutcome, metricsFromPage, noticeAccepted, platformRoute, routeOf, waitText, type WaitCode } from "@contentbee/shared/rules/browser-route";
 import type { Engine } from "./deps";
 
 export type BrowserDeps = {
@@ -28,7 +32,7 @@ export type BrowserDeps = {
 };
 
 /** How long each kind may take once a browser has it (the extension's own limits are shorter). */
-export const BROWSER_TIMEOUT_MS = { publish: 10 * 60_000, readMetrics: 3 * 60_000, listAccounts: 2 * 60_000, ping: 30_000, readTrends: 20 * 60_000, readInsights: 20 * 60_000, readComments: 20 * 60_000, postReply: 3 * 60_000 } as const;
+export const BROWSER_TIMEOUT_MS = { publish: 10 * 60_000, readMetrics: 3 * 60_000, listAccounts: 4 * 60_000, ping: 30_000, readTrends: 20 * 60_000, readInsights: 20 * 60_000, readComments: 20 * 60_000, postReply: 3 * 60_000 } as const;
 /** How long a job waits for a browser to take it before it counts as "no browser online". */
 export const BROWSER_PICKUP_MS = 90_000;
 
@@ -48,9 +52,10 @@ export class BrowserUnavailable extends Error {
   }
 }
 
-/** The workspace's route (its setting, else the server default) for one platform. */
+/** The workspace's route (its setting, else the server default) for one platform; (LI1) the platform's only route when
+ *  it has one. */
 export async function routeFor(e: Pick<Engine, "browser">, s: ScopedTx, platform: string): Promise<PublishRoute> {
-  if (!e.browser) return "api";
+  if (!e.browser) return platformRoute(platform, "api");
   const w = await workspacesRepo.getCurrent(s);
   return platformRoute(platform, routeOf(w?.publishRoute, e.browser.config.defaultRoute));
 }
@@ -66,13 +71,18 @@ type Online = Awaited<ReturnType<typeof browserRepo.devices>>[number];
 
 /** Why no browser can take a job right now, or the device to send it to (null = any online one). */
 export async function pickDevice(e: Engine, s: ScopedTx, platform: string, externalId: string | null): Promise<{ wait: WaitCode } | { deviceId: string | null }> {
-  const cfg = e.browser!.config;
-  if (!cfg.enabled) return { wait: "browser_off" };
+  if (!e.browser?.config.enabled) return { wait: "browser_off" };
   const w = await workspacesRepo.getCurrent(s);
   if (w?.browserPaused) return { wait: "browser_paused" };
   const now = e.leaseClock.now().getTime();
-  const online = (await browserRepo.devices(s)).filter((d) => deviceOnline(d, now));
-  if (!online.length) return { wait: "browser_offline" };
+  const connected = (await browserRepo.devices(s)).filter((d) => deviceOnline(d, now));
+  if (!connected.length) return { wait: "browser_offline" };
+  // (LI1) a browser paired for a platform with its own notice isn't one for the others: the notice that covers this one
+  // comes first, so nothing is opened (and no account of it is in the browser's list)
+  if (!noticeAccepted(platform, w)) return { wait: "account_not_in_browser" };
+  // (LI1) an older extension doesn't know every platform: it can't have this account
+  const online = connected.filter((d) => extensionKnows(platform, d.extVersion));
+  if (!online.length) return { wait: "account_not_in_browser" };
   if (!externalId) return { deviceId: online[0].id };
   const has = (d: Online) => (d.accounts as { platform: string; id: string }[]).some((a) => a.platform === platform && a.id === externalId);
   const withIt = online.find(has);
@@ -176,9 +186,10 @@ export function browserAdapter(e: Engine, ws: string, platform: string, accountI
     }
     const body: JobBody = {
       kind: "publish",
-      platform: platform as "facebook",
+      platform: platform as BrowserPlatform,
       account: { id: account.id, name: account.name, handle: account.handle ?? "", ...(pick.assetId ? { assetId: pick.assetId } : {}) },
-      format: post.format,
+      // (LI1) the platform's own name for it (a Reel is an ordinary video where there are no Reels)
+      format: formatOn(manifest, post.format) ?? post.format,
       caption: post.caption,
       media: post.media.filter((m) => m.url).map((m) => ({ token: tokenOf(m.url), kind: m.kind === "video" ? "video" : "image", mime: `${m.kind === "video" ? "video" : "image"}/${m.type || (m.kind === "video" ? "mp4" : "jpeg")}`, name: `${m.kind}-${(m.mediaId ?? "file").slice(-8)}`, bytes: Math.round(m.sizeMB * 1_000_000) })),
       mode,
@@ -216,7 +227,7 @@ export function browserAdapter(e: Engine, ws: string, platform: string, accountI
     validate: (post) => {
       const v = base.validate(post);
       const formats = manifest.browser?.formats ?? [];
-      if (!formats.includes(post.format)) {
+      if (!formats.includes(formatOn(manifest, post.format) ?? post.format)) {
         const issue = { code: "unsupported_format", message: errorOutcome("unsupported_format", "before_submit", { platform, account: "", lang }).reason, severity: "error" as const };
         return { ok: false, issues: [...v.issues, issue] };
       }
@@ -237,7 +248,7 @@ export function browserAdapter(e: Engine, ws: string, platform: string, accountI
         platform,
         socialAccountId: accountId,
         deviceId: pick.deviceId,
-        body: { kind: "readMetrics", platform: platform as "facebook", account: { id: account.id, name: account.name, handle: account.handle ?? "" }, postId: postRef.slice(0, 200), url: postRef },
+        body: { kind: "readMetrics", platform: platform as BrowserPlatform, account: { id: account.id, name: account.name, handle: account.handle ?? "" }, postId: postRef.slice(0, 200), url: postRef },
       }, { reopen: (row) => row.state !== "done" });
       if (a.state !== "done") throw new BrowserUnavailable(a.state === "failed" ? String(a.code) : a.state);
       const d = parseResult("readMetrics", a.data);

@@ -1,4 +1,5 @@
 import type { Format, PlatformManifest, PlatformPost, ValidationIssue, ValidationResult } from "./types";
+import { formatOn } from "./formats";
 import { durationText, placementName, shapeName, videoRuleFor } from "../rules/own-video";
 import { photoPlacement, shapeRange } from "../rules/own-photo";
 
@@ -23,8 +24,10 @@ export const WORDLESS_FORMATS: Format[] = ["story"];
 const NEEDS_MEDIA: Format[] = ["image", "carousel", "video", "reel", "story"];
 
 /** Checks one platform version of a post against that platform's manifest. Used by every adapter and the quality gate. */
-export function validateAgainstManifest(m: PlatformManifest, post: PlatformPost): ValidationResult {
+export function validateAgainstManifest(m: PlatformManifest, asked: PlatformPost): ValidationResult {
   const issues: ValidationIssue[] = [];
+  // (LI1) the format this platform posts (a Reel is an ordinary video where there are no Reels)
+  const post: PlatformPost = { ...asked, format: formatOn(m, asked.format) ?? asked.format };
   const add = (code: string, message: string, severity: ValidationIssue["severity"] = "error") => issues.push({ code, message, severity });
 
   if (!m.formats.includes(post.format)) add("format", `${m.name} can't publish ${post.format} posts.`);
@@ -65,8 +68,9 @@ export function validateAgainstManifest(m: PlatformManifest, post: PlatformPost)
       const vals = rule.ratios.map(ratioValue).filter((v) => !Number.isNaN(v));
       const v = ratioValue(item.ratio);
       const [w, h] = item.ratio.split(":").map(Number);
+      const crops = photo && !!m.media.image?.crops && w > 0 && h > 0;
       if (Number.isNaN(v) || v < Math.min(...vals) - 0.01 || v > Math.max(...vals) + 0.01)
-        add("media_ratio", photo && w > 0 && h > 0 ? `${place} must be ${shapeRange(rule.ratios)}; this one is ${shapeName(w, h)}.` : `Ratio ${item.ratio} doesn't fit ${m.name} (${rule.ratios.join(", ")}).`);
+        add("media_ratio", crops ? `${place} should be ${shapeRange(rule.ratios)}; this one is ${shapeName(w, h)}, so ${m.name} crops it.` : photo && w > 0 && h > 0 ? `${place} must be ${shapeRange(rule.ratios)}; this one is ${shapeName(w, h)}.` : `Ratio ${item.ratio} doesn't fit ${m.name} (${rule.ratios.join(", ")}).`, crops ? "warning" : "error");
     }
     if (photo && m.media.image && !m.media.image.types.includes(item.type))
       add("media_type", `${place} must be ${m.media.image.types.map((t) => t.toUpperCase()).join(" or ")}; this one is ${(item.type || "unknown").toUpperCase()}.`);

@@ -21,7 +21,7 @@ import { Sheet, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetT
 import { Skeleton } from "@/components/ui/skeleton";
 import { ErrorState } from "@/components/ui/states";
 import { api, type Period } from "@/lib/api";
-import { useGate, usePosts, useProducts, useRegionFmt, useWorkspace } from "@/lib/api/hooks";
+import { useGate, usePosts, useProducts, useRegionFmt, useWorkPlatforms, useWorkspace } from "@/lib/api/hooks";
 import { PlanBadge } from "@/components/billing/plan-lock";
 import { addDays, inSentence, type RegionFmt } from "@contentbee/shared/rules/region";
 import type { Kpi } from "@contentbee/shared/types";
@@ -32,7 +32,7 @@ import { insightsTexts } from "@contentbee/shared/rules/insights";
 import { Heatmap, LineChart } from "./charts";
 import { Explanation, LessonsCard, useLearn, WeeklyReportCard } from "./learning-panels";
 
-const WHY = { verified: "From your own results through the platforms' official insights.", estimated: "An estimate from a small sample. Likely, not certain.", ai: "An idea the AI suggests. Not proven for your business yet." };
+const WHY = { verified: "From your own posts' results on the platforms.", estimated: "An estimate from a small sample. Likely, not certain.", ai: "An idea the AI suggests. Not proven for your business yet." };
 /** Monday-first data rows → the region's week order. */
 const ROW_OFFSET = { monday: 0, sunday: 6, saturday: 5 } as const;
 const MONDAY = "2026-04-06"; // any Monday, only used to name weekdays
@@ -46,8 +46,9 @@ export function AnalyticsPage() {
   const [period, setPeriod] = useState<Period>(30);
   const [sel, setSel] = useState<Set<PlatformId>>(new Set());
   const [metric, setMetric] = useState<"reach" | "er">("reach");
-  const enabled = registry.enabled();
-  const [heatPf, setHeatPf] = useState<PlatformId>(enabled.find((m) => m.id === "instagram")?.id ?? enabled[0].id);
+  const enabled = useWorkPlatforms({ seen: (posts.data ?? []).flatMap((p) => p.platforms) });
+  const [heatPick, setHeatPf] = useState<PlatformId | null>(null);
+  const heatPf = (enabled.find((m) => m.id === heatPick) ?? enabled.find((m) => m.id === "instagram") ?? enabled[0]).id;
   const [why, setWhy] = useState<number | null>(null);
   const picked = [...sel].sort();
   const res = useQuery({ queryKey: ["analytics", "period", period, picked], queryFn: () => api.analytics.period(period, picked), placeholderData: keepPreviousData });

@@ -3,7 +3,10 @@
    ContentBee extension. The browser route needs a one-time risk notice; then the owner installs the extension (the
    guide), pairs it with a code, and picks the Pages and accounts it found. Browsers show online / last seen and can be
    disconnected; browser posting can be paused. Every text comes from the browser text catalogue (shared, by language);
-   platform names come from the registry. */
+   platform names come from the registry.
+   (LI1) The browsers' list shows the platforms whose notice was accepted. One with a notice of its own shows only while
+   an account of it is connected: a new connection goes through that notice first (Connected accounts → Connect,
+   components/platform/browser-connect.tsx). A browser paired there still needs this card's notice for the others. */
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { AlertTriangle, Puzzle, Copy, MonitorSmartphone, Pause, Play, Search, ShieldCheck, Unplug } from "lucide-react";
 import Link from "next/link";
@@ -17,30 +20,30 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Alert } from "@/components/ui/misc";
 import { Segmented } from "@/components/ui/segmented";
 import { api } from "@/lib/api";
-import { useCan, useRegionFmt, useWorkspace } from "@/lib/api/hooks";
+import { qk, useCan, useRegionFmt, useWorkspace } from "@/lib/api/hooks";
 import type { BrowserStatus } from "@contentbee/shared/contract";
 import { registry } from "@contentbee/shared/platforms/registry";
 import type { PlatformId } from "@contentbee/shared/platforms/types";
+import { accountLabelFor, browserOnly, mayLookAt, platformRoute, riskPlatformNames } from "@contentbee/shared/rules/browser-route";
 import { browserTexts, fill } from "@contentbee/shared/rules/browser-texts";
-
-export const BROWSER_QK = ["browser"] as const;
 
 export function BrowserRouteSection() {
   const qc = useQueryClient();
   const ws = useWorkspace();
   const fmt = useRegionFmt();
   const owner = useCan("manage");
-  const t = browserTexts(ws.data?.languages?.default);
+  const lang = ws.data?.languages?.default;
+  const t = browserTexts(lang);
   const [shown, setCode] = useState<{ code: string; expiresAt: string; before: number } | null>(null);
   const [risk, setRisk] = useState(false);
   const [understood, setUnderstood] = useState(false);
   const [guide, setGuide] = useState(false);
   const [disc, setDisc] = useState<BrowserStatus["devices"][number] | null>(null);
-  const status = useQuery({ queryKey: BROWSER_QK, queryFn: api.browser.status, refetchInterval: (q) => (shown && (q.state.data?.devices.length ?? 0) <= shown.before ? 2000 : 30_000) });
+  const status = useQuery({ queryKey: qk.browser, queryFn: api.browser.status, refetchInterval: (q) => (shown && (q.state.data?.devices.length ?? 0) <= shown.before ? 2000 : 30_000) });
   const s = status.data;
   const refresh = () => {
-    void qc.invalidateQueries({ queryKey: BROWSER_QK });
-    void qc.invalidateQueries({ queryKey: ["accounts"] });
+    void qc.invalidateQueries({ queryKey: qk.browser });
+    void qc.invalidateQueries({ queryKey: qk.accounts });
   };
   const fail = (e: Error) => toast.error(e.message);
   const setRoute = useMutation({
@@ -50,7 +53,7 @@ export function BrowserRouteSection() {
   });
   const pair = useMutation({ mutationFn: api.browser.pairCode, onSuccess: (c) => { setCode({ ...c, before: status.data?.devices.length ?? 0 }); refresh(); }, onError: fail });
   const pause = useMutation({ mutationFn: (p: boolean) => api.browser.pause(p), onSuccess: refresh, onError: fail });
-  const scan = useMutation({ mutationFn: api.browser.scan, onSuccess: () => { toast(t.scanned); setTimeout(refresh, 3000); }, onError: fail });
+  const scan = useMutation({ mutationFn: () => api.browser.scan(), onSuccess: () => { toast(t.scanned); setTimeout(refresh, 3000); }, onError: fail });
   const link = useMutation({ mutationFn: (c: { platform: PlatformId; externalId: string }) => api.browser.link(c), onSuccess: refresh, onError: fail });
   const disconnect = useMutation({ mutationFn: (id: string) => api.browser.disconnect(id), onSuccess: () => { setDisc(null); refresh(); }, onError: fail });
 
@@ -60,6 +63,14 @@ export function BrowserRouteSection() {
   if (!s || !fmt) return null;
   const devices = s.devices;
   const name = (p: string) => (registry.has(p) ? registry.manifest(p as PlatformId).name : p);
+  const linkedOn = (p: string) => !!s.health.find((h) => h.platform === p)?.accountId;
+  const openRisk = () => { setUnderstood(false); setRisk(true); };
+  // (LI1) a platform's own notice is enough to pair a browser for it; posting everything from the browser needs this one
+  const mayPair = !!s.ackAt || (s.route === "api" && Object.keys(s.notices).length > 0);
+  const askCode = () => { if (mayPair) pair.mutate(); else openRisk(); };
+  const here = s.platforms.filter((p) => mayLookAt(p, { browserAckAt: s.ackAt, platformNotices: s.notices, connected: s.platforms.filter(linkedOn) }));
+  const always = s.route === "api" ? s.platforms.filter((p) => linkedOn(p) && browserOnly(registry.manifest(p))) : [];
+  const named = (text: string) => fill(text, { platforms: riskPlatformNames(lang) });
 
   return (
     <div className="flex flex-col gap-3">
@@ -67,16 +78,16 @@ export function BrowserRouteSection() {
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h2 id="route-h" className="text-[17px] font-semibold">{t.routeTitle}</h2>
-            <p className="text-sm text-muted-foreground">{s.route === "browser" ? t.routeBrowserHelp : t.routeApiHelp}</p>
+            <p className="text-sm text-muted-foreground">{s.route === "browser" ? t.routeBrowserHelp : t.routeApiHelp}{always.length > 0 && ` ${fill(t.alwaysBrowser, { platforms: new Intl.ListFormat(lang ?? "en", { type: "conjunction" }).format(always.map(name)) })}`}</p>
           </div>
-          <Segmented className="max-w-full flex-wrap" label={t.routeTitle} value={s.route} onChange={(v) => {
-            if (!owner) return;
-            if (v === "browser" && !s.ackAt) { setUnderstood(false); setRisk(true); return; }
+          {/* only the owner chooses (`owner` is false until the role is known) */}
+          <Segmented className="max-w-full flex-wrap" label={t.routeTitle} value={s.route} disabled={!owner} onChange={(v) => {
+            if (v === "browser" && !s.ackAt) { openRisk(); return; }
             setRoute.mutate({ route: v as "api" | "browser" });
           }} options={[{ value: "api", label: t.routeApi }, { value: "browser", label: t.routeBrowser }]} />
         </div>
         {s.switchedOff && <Alert tone="warn" icon={<AlertTriangle />}>{t.switchedOff}</Alert>}
-        {s.route === "browser" && s.paused && <Alert tone="warn" icon={<Pause />}>{t.pausedNote}</Alert>}
+        {(s.route === "browser" || always.length > 0) && s.paused && <Alert tone="warn" icon={<Pause />}>{t.pausedNote}</Alert>}
 
         {(s.route === "browser" || devices.length > 0) && (
           <>
@@ -85,7 +96,7 @@ export function BrowserRouteSection() {
               {owner && (
                 <div className="flex flex-wrap gap-2">
                   <Button size="sm" variant="ghost" onClick={() => setGuide(true)}><Puzzle aria-hidden />{t.connectTitle}</Button>
-                  {devices.length > 0 && <Button size="sm" variant="ghost" loading={scan.isPending} onClick={() => scan.mutate()}><Search aria-hidden />{t.scan}</Button>}
+                  {devices.length > 0 && here.length > 0 && <Button size="sm" variant="ghost" loading={scan.isPending} onClick={() => scan.mutate()}><Search aria-hidden />{t.scan}</Button>}
                   {devices.length > 0 && <Button size="sm" variant="ghost" loading={pause.isPending} onClick={() => pause.mutate(!s.paused)}>{s.paused ? <Play aria-hidden /> : <Pause aria-hidden />}{s.paused ? t.resume : t.pause}</Button>}
                 </div>
               )}
@@ -108,10 +119,13 @@ export function BrowserRouteSection() {
               </ul>
             )}
 
-            {devices.length > 0 && (
+            {s.route === "browser" && !s.ackAt && devices.length > 0 && (
+              <Alert tone="brand" icon={<ShieldCheck />} action={owner && <Button size="sm" onClick={openRisk}>{t.riskOpen}</Button>}>{named(t.riskFirst)}</Alert>
+            )}
+            {devices.length > 0 && here.length > 0 && (
               <div className="flex flex-col gap-2">
                 <h3 className="font-semibold">{t.candidatesTitle}</h3>
-                {s.platforms.map((p) => {
+                {here.map((p) => {
                   const list = s.candidates.filter((c) => c.platform === p);
                   const h = s.health.find((x) => x.platform === p);
                   return (
@@ -119,11 +133,11 @@ export function BrowserRouteSection() {
                       {list.length === 0 ? <p className="text-sm text-muted-foreground">{fill(t.candidatesEmpty, { platform: name(p) })}</p> : list.map((c) => (
                         <div key={c.id} className="flex items-center gap-3 rounded-md border border-line p-2.5">
                           <PlatformIcon id={c.platform} />
-                          <div className="min-w-0 flex-1"><div className="truncate text-sm font-semibold">{c.name}</div>{c.handle && <div className="truncate text-xs text-muted-foreground">@{c.handle}</div>}</div>
+                          <div className="min-w-0 flex-1"><div className="truncate text-sm font-semibold">{c.name}</div>{(c.accountType || c.handle) && <div className="truncate text-xs text-muted-foreground">{c.accountType ? [accountLabelFor(registry.manifest(c.platform), c.accountType), c.handle].filter(Boolean).join(" · ") : `@${c.handle}`}</div>}</div>
                           {c.linked ? <Badge tone="ok">{t.linked}</Badge> : owner && <Button size="sm" loading={link.isPending && link.variables?.externalId === c.id} onClick={() => link.mutate({ platform: c.platform, externalId: c.id })}>{t.link}</Button>}
                         </div>
                       ))}
-                      {h && h.state !== "noAccount" && s.route === "browser" && <p className={h.state === "ok" ? "text-xs text-ok-ink" : "text-xs text-warn-ink"}>{name(p)}: {fill(t.health[h.state], { platform: name(p), account: list.find((c) => c.linked)?.name ?? name(p) })}</p>}
+                      {h && h.state !== "noAccount" && platformRoute(p, s.route) === "browser" && <p className={h.state === "ok" ? "text-xs text-ok-ink" : "text-xs text-warn-ink"}>{name(p)}: {fill(t.health[h.state], { platform: name(p), account: list.find((c) => c.linked)?.name ?? name(p) })}</p>}
                     </div>
                   );
                 })}
@@ -141,7 +155,7 @@ export function BrowserRouteSection() {
                 ) : (
                   <p className="flex-1 text-sm text-muted-foreground">{t.connectIntro}</p>
                 )}
-                <Button size="sm" loading={pair.isPending} onClick={() => (s.ackAt ? pair.mutate() : (setUnderstood(false), setRisk(true)))}>{t.newCode}</Button>
+                <Button size="sm" loading={pair.isPending} onClick={askCode}>{t.newCode}</Button>
               </div>
             )}
             <p className="text-xs text-muted-foreground"><ShieldCheck className="mr-1 inline size-3.5" aria-hidden /><Link href="/privacy/extension" className="underline">{t.privacyTitle}</Link></p>
@@ -151,8 +165,8 @@ export function BrowserRouteSection() {
 
       <Dialog open={risk} onOpenChange={setRisk}>
         <DialogContent className="sm:max-w-[520px]">
-          <DialogHeader><DialogTitle>{t.riskTitle}</DialogTitle><DialogDescription>{t.riskBody[0]}</DialogDescription></DialogHeader>
-          <div className="flex flex-col gap-2 text-sm">{t.riskBody.slice(1).map((p) => <p key={p}>{p}</p>)}</div>
+          <DialogHeader><DialogTitle>{t.riskTitle}</DialogTitle><DialogDescription>{named(t.riskBody[0])}</DialogDescription></DialogHeader>
+          <div className="flex flex-col gap-2 text-sm">{t.riskBody.slice(1).map((p) => <p key={p}>{named(p)}</p>)}</div>
           <label className="flex items-start gap-2.5 text-sm font-semibold"><input type="checkbox" checked={understood} onChange={(e) => setUnderstood(e.target.checked)} className="mt-0.5 size-4 accent-[var(--brand-600)]" />{t.riskCheckbox}</label>
           <DialogFooter>
             <Button variant="ghost" onClick={() => setRisk(false)}>Cancel</Button>
@@ -189,7 +203,7 @@ export function BrowserRouteSection() {
           </section>
           <Alert tone="info">{t.debuggerNotice}</Alert>
           <Alert tone="info">{t.updateSteps}</Alert>
-          <DialogFooter><Button onClick={() => { setGuide(false); if (s.ackAt) pair.mutate(); else { setUnderstood(false); setRisk(true); } }}>{t.newCode}</Button></DialogFooter>
+          <DialogFooter><Button onClick={() => { setGuide(false); askCode(); }}>{t.newCode}</Button></DialogFooter>
         </DialogContent>
       </Dialog>
 

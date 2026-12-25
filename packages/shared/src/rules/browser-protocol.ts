@@ -15,16 +15,26 @@ export const PROTOCOL_VERSION = 1;
 
 /** Browser-route platforms: the plug-ins that have browser drivers. The ids are registry ids; nothing else hard-codes
  *  a platform name (the drivers live in the extension's per-platform folders). */
-export const BROWSER_PLATFORMS = ["facebook", "instagram"] as const;
+export const BROWSER_PLATFORMS = ["facebook", "instagram", "linkedin"] as const;
 export type BrowserPlatform = (typeof BROWSER_PLATFORMS)[number];
+
+/** (LI1) The first extension version that knows a platform added after the first release. An older one refuses any
+ *  message that names it, so it is never sent one (not even in an account scan). Missing = every version. */
+export const PLATFORM_MIN_VERSION: Partial<Record<BrowserPlatform, string>> = { linkedin: "1.0.25" };
+/** Whether an extension of this version can work on a platform. */
+export function extensionKnows(platform: string | null | undefined, version: string): boolean {
+  const min = PLATFORM_MIN_VERSION[platform as BrowserPlatform];
+  return !min || versionAtLeast(version || "0.0.0", min);
+}
 
 /** The only hosts a job may point the extension at (and the extension's host permissions, with the API origin). */
 export const PLATFORM_HOSTS: Record<BrowserPlatform, readonly string[]> = {
   facebook: ["www.facebook.com", "facebook.com", "m.facebook.com", "business.facebook.com", "web.facebook.com"],
   instagram: ["www.instagram.com", "instagram.com"],
+  linkedin: ["www.linkedin.com", "linkedin.com"],
 };
 /** Image CDNs an avatar URL may come from (shown on the Accounts page as an <img>; anything else is dropped). */
-export const AVATAR_HOSTS = [/\.fbcdn\.net$/, /\.cdninstagram\.com$/, /^scontent[\w.-]*\.(xx\.)?fbcdn\.net$/];
+export const AVATAR_HOSTS = [/\.fbcdn\.net$/, /\.cdninstagram\.com$/, /^scontent[\w.-]*\.(xx\.)?fbcdn\.net$/, /^media\.licdn\.com$/, /^media-exp\d*\.licdn\.com$/];
 
 export function isPlatformUrl(url: string, platform?: BrowserPlatform): boolean {
   let u: URL;
@@ -70,6 +80,7 @@ const platformUrl = z.string().max(500).refine((u) => isPlatformUrl(u), "not a p
 export const BROWSER_FORMATS: Record<BrowserPlatform, readonly string[]> = {
   facebook: ["text", "image", "carousel", "video", "reel"],
   instagram: ["image", "carousel", "reel"],
+  linkedin: ["text", "image", "carousel", "video"],
 };
 
 export const BrowserAccountRef = z.strictObject({
@@ -239,11 +250,17 @@ export const MetricsData = z.strictObject({
   shares: count.optional(),
   saves: count.optional(),
 });
+/** (LI1) What kind of account it is, on a platform where a person may post as more than one kind: a page they manage
+ *  or their own profile (the manifest's `accountTypes`). */
+export const ACCOUNT_KINDS = ["page", "profile"] as const;
+export type AccountKind = (typeof ACCOUNT_KINDS)[number];
 export const AccountInfo = z.strictObject({
   platform,
   id,
   name: shortText(200),
   handle: shortText(100).default(""),
+  /** (LI1) Missing = the platform's only kind. */
+  type: z.enum(ACCOUNT_KINDS).optional(),
   /** See BrowserAccountRef.assetId. */
   assetId: id.optional(),
   avatarUrl: z
@@ -368,6 +385,8 @@ export const ERROR_CODES = [
   "unsupported_format",
   "unsupported_language",
   "blocked_by_platform",
+  /** (LI1) The platform would show the post to a limited group only (its last-used audience), so nothing was posted. */
+  "limited_audience",
   /** (R1) A checkpoint, warning, "try again later", login wall or block on a trend read: trend reading stops for this
    *  platform until the owner resumes it. */
   "checkpoint",

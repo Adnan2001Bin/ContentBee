@@ -1,6 +1,7 @@
 /* Content studio rules shared by the editor and the mock API: the default version per platform, the AI rewrite
    chips (a stand-in for the real model), and the video scene plan. Pure functions, no fixtures. */
 import type { PlatformManifest, PlatformId } from "../platforms/types";
+import { takesFormat } from "../platforms/formats";
 import type { Captions, ContentItem, PostVersion, VideoScene } from "../types";
 import { sceneTimes, templateOf, TRANSITION_LABEL } from "./video";
 import { findPrices } from "./quality";
@@ -140,7 +141,7 @@ export function planWordScenes(template: string, title: string, caption: string,
 
 /** Platforms that can take the post's media, so the version tabs can show + Add only where it fits. */
 export function canCarry(m: PlatformManifest, format: ContentItem["format"]): boolean {
-  return m.formats.includes(format);
+  return takesFormat(m, format);
 }
 
 export type { Captions, PlatformId };

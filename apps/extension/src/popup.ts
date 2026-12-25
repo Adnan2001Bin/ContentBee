@@ -18,7 +18,9 @@ function defaultDeviceName(): string {
 $<HTMLInputElement>("deviceName").value = defaultDeviceName();
 
 const STATUS_TEXT: Record<Status, string> = { unpaired: "statusUnpaired", connecting: "statusConnecting", online: "statusOnline", offline: "statusOffline", update: "statusUpdate", revoked: "statusRevoked" };
-const JOB_TEXT: Record<string, string> = { publish: "jobPublish", readMetrics: "jobReadMetrics", listAccounts: "jobListAccounts", ping: "jobPing" };
+const JOB_TEXT: Record<string, string> = { publish: "jobPublish", readMetrics: "jobReadMetrics", listAccounts: "jobListAccounts", ping: "jobPing", readTrends: "jobReadPages", readInsights: "jobReadPages", readComments: "jobReadComments", postReply: "jobPostReply" };
+/** A platform's own name (the server's ids are lower case). */
+const platformText = (id: string) => chrome.i18n.getMessage(`platform_${id}`) || id;
 let forcePair = false;
 
 function list(el: HTMLElement, items: string[], empty: string) {
@@ -43,11 +45,11 @@ async function render() {
   const ws = (await kv.get<{ id: string; name: string; paused: boolean }[]>(K.workspaces)) ?? [];
   list($("workspaces"), ws.map((w) => w.name), "—");
   const accounts = (await kv.get<{ accounts: { platform: string; name: string; handle: string }[] }>(K.accounts))?.accounts ?? [];
-  list($("accounts"), accounts.map((a) => `${a.name}${a.handle && a.handle !== a.name ? ` (@${a.handle})` : ""} · ${a.platform}`), t("noAccounts"));
+  list($("accounts"), accounts.map((a) => `${a.name}${a.handle && a.handle !== a.name ? ` (@${a.handle})` : ""} · ${platformText(a.platform)}`), t("noAccounts"));
   const log = (await kv.get<LogEntry[]>(K.log)) ?? [];
   list(
     $("jobs"),
-    log.map((j) => `${new Date(j.at).toLocaleString(undefined, { dateStyle: "short", timeStyle: "short" })} · ${t(JOB_TEXT[j.kind] ?? j.kind)}${j.platform ? ` · ${j.platform}` : ""} · ${j.ok ? t("jobOk") : j.code === "window_hidden" ? t("jobWindowHidden") : j.code}${j.note ? ` · ${j.note}` : ""}`),
+    log.map((j) => `${new Date(j.at).toLocaleString(undefined, { dateStyle: "short", timeStyle: "short" })} · ${t(JOB_TEXT[j.kind] ?? j.kind)}${j.platform ? ` · ${platformText(j.platform)}` : ""} · ${j.ok ? t("jobOk") : j.code === "window_hidden" ? t("jobWindowHidden") : j.code}${j.note ? ` · ${j.note}` : ""}`),
     t("noJobs"),
   );
   const paused = !!(await kv.get<boolean>(K.paused));

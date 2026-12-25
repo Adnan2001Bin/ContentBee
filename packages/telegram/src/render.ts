@@ -98,6 +98,43 @@ export function keyboard(
   return rows;
 }
 
+/* ---------- a preview's texts (LI1) ---------- */
+
+const words = new Intl.Segmenter(undefined, { granularity: "word" });
+/** A text of at most `max` characters: whole, or cut at a word (in any script) with "…". */
+export function cutAtWord(text: string, max: number): string {
+  if (text.length <= max) return text;
+  if (max < 2) return "";
+  // the last piece may be half a word
+  const end = [...words.segment(text.slice(0, max))].at(-1)?.index ?? 0;
+  return `${(end ? text.slice(0, end) : text.slice(0, max - 1).replace(/[\uD800-\uDBFF]$/, "")).trimEnd()}…`;
+}
+
+/** How much of `room` each text gets: a short one all it needs, the longer ones the same share of what is left. */
+function shares(lengths: number[], room: number): number[] {
+  const out = lengths.map(() => 0);
+  let left = Math.max(0, room);
+  const byLength = lengths.map((n, i) => ({ n, i })).sort((a, b) => a.n - b.n);
+  byLength.forEach(({ n, i }, k) => {
+    out[i] = Math.min(n, Math.floor(left / (byLength.length - k)));
+    left -= out[i];
+  });
+  return out;
+}
+
+/** A post's preview: the title, its texts, then the lines about it (platforms, time, quality, warnings). Telegram cuts
+ *  a long message at its end, where those lines are, so the texts give way instead: they are cut at a word, and `more`
+ *  says so. `max`: Telegram's limit for this message (`TEXT_MAX`, or `CAPTION_MAX` under a photo or a video). */
+export function previewMessage(o: { title: string; texts: { label?: string; text: string }[]; lines: string; more: string; max: number }): { text: string; cut: boolean } {
+  const texts = o.texts.filter((t) => t.text.trim());
+  const build = (parts: string[], more: string[]) => [`📝 ${o.title}`, ...parts.map((x, i) => (texts[i].label ? `${texts[i].label}\n${x}` : x)), ...more, o.lines].filter(Boolean).join("\n\n").trim();
+  const whole = build(texts.map((t) => t.text), []);
+  if (whole.length <= o.max) return { text: whole, cut: false };
+  // one character stands in for each text, so its label and empty lines are counted
+  const room = o.max - build(texts.map(() => "…"), [o.more]).length + texts.length;
+  return { text: build(shares(texts.map((t) => t.text.length), room).map((n, i) => cutAtWord(texts[i].text, n)), [o.more]), cut: true };
+}
+
 /** The text sent to Telegram: a link that can't be a button (http in development) is added as a line. */
 export function textWithLink(text: string, link: { href: string; label: string } | null | undefined, appOrigin: string) {
   if (!link) return text;

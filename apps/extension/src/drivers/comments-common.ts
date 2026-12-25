@@ -6,13 +6,13 @@
    reply box of that ONE comment (trusted typing, the same as the publish drivers), sent with that box's own send
    button (or Enter in that box), then looked for on the page. Before any typing, a reply already there counts as done
    (never twice). */
-import { COMMENTS_HARD } from "@contentbee/shared/rules/browser-protocol";
-import { click, clickTrusted, DriverError, focusEnd, prefixOf, sleep, waitFor, type DriverCtx, type StepResult } from "./common";
+import { COMMENTS_HARD, type BrowserPlatform } from "@contentbee/shared/rules/browser-protocol";
+import { click, clickTrusted, DriverError, focusEnd, hasFocus, prefixOf, sleep, waitFor, type DriverCtx, type StepResult } from "./common";
 
 export type CommentOut = { id: string; author: string; text: string; at?: string; replied: boolean };
 export type PostComments = { url: string; comments: CommentOut[] };
-export type ReadCommentsBody = { platform: "facebook" | "instagram"; account: { id: string; name: string; handle: string }; posts: { postId: string; url: string }[]; maxPages: number };
-export type PostReplyBody = { platform: "facebook" | "instagram"; account: { id: string; name: string; handle: string; assetId?: string }; url: string; comment: { id: string; author: string; start: string }; reply: string; mode: "post" | "check" };
+export type ReadCommentsBody = { platform: BrowserPlatform; account: { id: string; name: string; handle: string }; posts: { postId: string; url: string }[]; maxPages: number };
+export type PostReplyBody = { platform: BrowserPlatform; account: { id: string; name: string; handle: string; assetId?: string }; url: string; comment: { id: string; author: string; start: string }; reply: string; mode: "post" | "check" };
 /** What one read step hands the next (kept by the service worker between pages). */
 export type CommentsData = { i?: number; out?: PostComments[] };
 
@@ -73,8 +73,7 @@ export async function typeReply(box: HTMLElement, text: string, ctx: DriverCtx):
   const want = prefixOf(text, 30);
   const shows = () => boxText(box).includes(want);
   let how: "trusted" | "dom" = "dom";
-  const focused = document.activeElement && (box === document.activeElement || box.contains(document.activeElement));
-  if (ctx.trustedType && focused && (await ctx.trustedType(text))) how = "trusted";
+  if (ctx.trustedType && hasFocus(box) && (await ctx.trustedType(text))) how = "trusted";
   else {
     if (boxText(box) !== before) throw new DriverError("ui_changed", "The reply was only partly typed, so nothing was sent.");
     document.execCommand("insertText", false, text);
@@ -93,7 +92,7 @@ export async function sendReply(box: HTMLElement, button: HTMLElement | null, ct
     ctx.progress("reply_sent");
     return;
   }
-  if (!ctx.trustedEnter || !(document.activeElement && (box === document.activeElement || box.contains(document.activeElement)))) throw new DriverError("ui_changed", "The reply box has no send button and the browser can't press Enter in it, so nothing was sent.");
+  if (!ctx.trustedEnter || !hasFocus(box)) throw new DriverError("ui_changed", "The reply box has no send button and the browser can't press Enter in it, so nothing was sent.");
   ctx.submitted();
   if (!(await ctx.trustedEnter())) throw new DriverError("ui_changed", "The reply couldn't be sent from the reply box.", "after_submit");
   ctx.progress("reply_sent");
@@ -138,9 +137,9 @@ export function identityOf(pattern: RegExp, account: { id: string; name: string;
 }
 
 /** Stops BEFORE typing when the page says the reply would go out as someone else (the person's own profile, another
- *  Page or account). */
-export function guardIdentity(who: Identity, platform: string, account: { name: string; handle: string }): void {
+ *  Page or account). `kind`: what the linked account is. */
+export function guardIdentity(who: Identity, platform: string, account: { name: string; handle: string }, kind = platform === "Facebook" ? "Page" : "account"): void {
   if (!who.other) return;
   const own = account.name || account.handle;
-  throw new DriverError("wrong_account", `${platform} would reply as ${who.other.slice(0, 60)} instead of your ${platform === "Facebook" ? "Page" : "account"} ${own.slice(0, 60)}, so nothing was typed.`);
+  throw new DriverError("wrong_account", `${platform} would reply as ${who.other.slice(0, 60)} instead of your ${kind} ${own.slice(0, 60)}, so nothing was typed.`);
 }

@@ -4,6 +4,8 @@
 import { ownVideoOf } from "./own-video";
 import { ownPhotosOf } from "./own-photo";
 import type { PostContent } from "./automation";
+import { fitPlatforms } from "../platforms/formats";
+import { registry } from "../platforms/registry";
 import type { Format, PlatformId, PlatformManifest } from "../platforms/types";
 import type { Campaign, Captions, ContentItem, Giveaway, PostStatus, Product, ResearchReport, SequenceStep, WallTime, Workspace } from "../types";
 import type { WorkspaceRegion } from "../markets/types";
@@ -148,14 +150,17 @@ export function planGrid(own: Partial<Record<string, number[][]>>, platforms: re
 
 export type IdeaSpec = { title: string; at: WallTime; productId: string | null; format: Format; platforms?: PlatformId[]; pillar?: string; campaignId?: string | null; step?: SequenceStep | null; giveaway?: Giveaway | null; plan?: PostPlan | null; /** (A5 re-test) Where code put a campaign slot (for the AI's reason). */ note?: string };
 
-/** An AI idea post: the caption is written later (2 days before), so every caption language starts empty. */
+/** An AI idea post: the caption is written later (2 days before), so every caption language starts empty.
+ *  `enabledPlatforms`: the ones the workspace works with (rules/workspace-platforms.ts). (LI1) The post goes to the
+ *  platforms that take its format; when none does, it becomes the nearest format they take (`fitPlatforms`). */
 export function ideaFields(p: IdeaSpec, captionLanguages: string[], enabledPlatforms: PlatformId[]): Omit<ContentItem, "id"> {
+  const { format, platforms } = fitPlatforms(p.format, p.platforms?.length ? p.platforms : enabledPlatforms, (id) => registry.manifest(id));
   return {
     // (A9 follow-up) the title names only the format the post has ("… styling reel" on a carousel says carousel)
-    title: fitTitleToFormat(p.title, p.format),
+    title: fitTitleToFormat(p.title, format),
     productId: p.productId,
-    platforms: p.platforms?.length ? p.platforms : enabledPlatforms,
-    format: p.format,
+    platforms,
+    format,
     status: "idea",
     scheduledAt: p.at,
     score: null,

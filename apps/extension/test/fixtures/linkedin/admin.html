@@ -1,0 +1,37 @@
+<!doctype html>
+<!-- LOCAL FIXTURE (LI1): the admin view of a Company Page (dashboard and "Page posts"). Never the real site. -->
+<html lang="{{LANG}}"><head><meta charset="utf-8"><title>LinkedIn</title></head>
+<body>
+<header><nav aria-label="Primary Navigation"><a href="/feed/">Home</a><button type="button" id="me"><img alt="Jane Doe" width="24" height="24"><span>Me</span></button></nav></header>
+<aside><img id="logo" width="64" height="64"><h1 id="name"></h1><a id="member">View as member</a>
+  <button type="button" id="create">+ Create</button><a href="#">Dashboard</a><a href="#">Page posts</a></aside>
+<main><h2>Page posts</h2><div id="top"></div><div id="list"></div></main>
+<script>
+  window.cfg = {{CFG}};
+  const posts = {{POSTS}};
+  const id = location.pathname.split("/")[2];
+  const names = { "700100200": ["Bee Bakery", "bee-bakery"], "700100201": ["Hive Coffee", "hive-coffee"] };
+  const [name, slug] = names[id] ?? ["?", "x"];
+  document.title = `${name}: Company Page Admin | LinkedIn`;
+  document.getElementById("name").textContent = name;
+  const logo = document.getElementById("logo");
+  logo.alt = `${name} logo`;
+  logo.src = `https://media.licdn.com/dms/image/v2/LOGO${id}/company-logo_100_100/0/1.png`;
+  document.getElementById("member").href = `/company/${slug}/?viewAsMember=true`;
+  if (!cfg.onlyCreate) document.getElementById("top").innerHTML = '<button type="button" id="start">Start a post</button>';
+  document.getElementById("start")?.addEventListener("click", () => window.openComposer());
+  document.getElementById("create").addEventListener("click", () => {
+    const d = document.createElement("div");
+    d.setAttribute("role", "dialog");
+    d.innerHTML = '<h2>Create</h2><button type="button" id="cp"><span>Start a post</span><p>Share an update</p></button><button type="button">Create an event</button>';
+    document.body.append(d);
+    d.querySelector("#cp").addEventListener("click", () => {
+      d.remove();
+      window.openComposer();
+    });
+  });
+  // the admin's own list: the posts with their numbers (a post the test hides here is only on the public list)
+  document.getElementById("list").innerHTML = cfg.adminList === false ? "<p>Loading</p>" : posts.map((p) => `<div data-urn="${p.activity}"><span dir="ltr">${p.text.replace(/\n/g, "<br>")}</span><div><strong>${p.impressions ?? "1,482"}</strong><span>Impressions</span></div><button type="button">Boost</button></div>`).join("");
+</script>
+<script>{{COMPOSER}}</script>
+</body></html>

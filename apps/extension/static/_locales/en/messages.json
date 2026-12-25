@@ -1,6 +1,6 @@
 {
   "extName": { "message": "ContentBee Publisher" },
-  "extDescription": { "message": "Publishes the posts you approved in ContentBee to your Facebook Page and Instagram account from this browser, and reads their public results." },
+  "extDescription": { "message": "Publishes the posts you approved in ContentBee to your own social accounts from this browser and reads their results." },
   "version": { "message": "Version $V$", "placeholders": { "v": { "content": "$1" } } },
   "statusUnpaired": { "message": "Not connected to ContentBee yet" },
   "statusConnecting": { "message": "Connecting…" },
@@ -37,6 +37,12 @@
   "jobReadMetrics": { "message": "Read results" },
   "jobListAccounts": { "message": "Find accounts" },
   "jobPing": { "message": "Check" },
+  "jobReadPages": { "message": "Read pages" },
+  "jobReadComments": { "message": "Read comments" },
+  "jobPostReply": { "message": "Reply to a comment" },
+  "platform_facebook": { "message": "Facebook" },
+  "platform_instagram": { "message": "Instagram" },
+  "platform_linkedin": { "message": "LinkedIn" },
   "jobOk": { "message": "done" },
   "jobWindowHidden": { "message": "the posting window was hidden or covered: keep it open until it finishes" },
   "privacy": { "message": "Privacy" }

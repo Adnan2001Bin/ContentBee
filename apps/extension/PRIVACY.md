@@ -1,18 +1,25 @@
 # ContentBee Publisher: privacy policy
 
-_Last updated: 23 December 2026_
+_Last updated: 25 December 2026_
 
 ContentBee Publisher is a browser extension that publishes the posts you approved in ContentBee (or that ContentBee's
-Autopilot scheduled under your rules) to your Facebook Page and Instagram account, from your own browser, and reads the
-public results of those posts. This page says what it reads, what it sends, and what it never touches.
+Autopilot scheduled under your rules) to the social accounts you connected (a Facebook Page, an Instagram account, a
+LinkedIn Company Page or your LinkedIn profile), from your own browser, and reads the results of those posts. This page
+says what it reads, what it sends, and what it never touches.
 
 ## What the extension does
-- When ContentBee sends it a job, it opens a window on facebook.com (Facebook or Meta Business Suite at business.facebook.com) or instagram.com, fills in the post (the caption
+- When ContentBee sends it a job, it opens a window on facebook.com (Facebook or Meta Business Suite at business.facebook.com), instagram.com or linkedin.com, fills in the post (the caption
   and the photos or video you approved) and presses Post/Share. It does this only for the accounts you linked in
   ContentBee.
-- Once a day for a short time after a post, it opens that post's page and reads its visible numbers.
+- Once a day for a short time after a post, it opens that post's page and reads its visible numbers. For a LinkedIn
+  post whose page doesn't show its impressions, it also opens your Page's own list of posts or that post's own
+  analytics page.
 - When you link accounts, it reads the names, ids and pictures of the Facebook Pages you manage and of the Instagram
   account logged in to this browser, so you can pick which ones ContentBee posts to.
+- LinkedIn (version 1.0.25 and later) is opened only after you accept LinkedIn's own notice in ContentBee, and never
+  before. To link it, the extension opens your LinkedIn home page (and its "Me" menu), your own profile and the admin
+  view of at most five Company Pages you manage, and reads only their names, ids and pictures. It posts only to the
+  Page or profile you picked, and it doesn't read LinkedIn's feed, search, jobs or messages.
 - Only if you turn on trend reading in ContentBee (version 1.0.18 and later): a few times a day, slowly, it opens the
   public pages you picked (niche hashtags, Instagram Explore, the competitors you chose) in a background window, scrolls
   them and reads the top posts' visible numbers and a short part of their public caption. It never clicks, types, likes,
@@ -27,7 +34,8 @@ public results of those posts. This page says what it reads, what it sends, and 
   types exactly the reply you approved into that one comment's reply box, presses its reply button and checks that
   the reply shows. On Facebook (version 1.0.24 and later) the reply goes out as your Page through Meta Business Suite's
   inbox, in its Facebook comments view only (Messenger and other messages are never opened or read); it first checks
-  the page would reply as your Page or account, and types nothing if it would reply as anyone else.
+  the page would reply as your Page or account, and types nothing if it would reply as anyone else. On LinkedIn it
+  first chooses your Page in LinkedIn's own "comment as" menu when the page would reply as you personally.
 
 ## What it sends to ContentBee
 Only:
@@ -46,7 +54,7 @@ Only:
 - the extension's version and the browser's name (Chrome, Brave…), and a name you give this browser.
 
 ## What it never does
-- It never reads, stores or sends your passwords or cookies. You log in to Facebook and Instagram yourself.
+- It never reads, stores or sends your passwords or cookies. You log in to Facebook, Instagram and LinkedIn yourself.
 - It never sends screenshots, page contents, private messages, friends' or followers' details, nor who liked any post,
   and other people's comments only as above (the text and display name of comments on your own posts, with the comment
   helper on; never when reading trends or your insights; the insights pages' lists of top followers, cities or
@@ -59,7 +67,7 @@ Only:
 - It asks for the browser's background permission only so posts can go out while no browser window is open (the
   browser starts when you sign in and keeps running with its windows closed, when its "Continue running background
   apps" setting is on). It reads or sends nothing more because of it, and quitting the browser (Exit) stops it.
-- It never runs on pages it didn't open itself, and it opens only facebook.com (including business.facebook.com), instagram.com and ContentBee.
+- It never runs on pages it didn't open itself, and it opens only facebook.com (including business.facebook.com), instagram.com, linkedin.com and ContentBee.
 - It never sells or shares data with anyone. Data is used only to publish your posts and show their results to you.
 
 ## Where data goes and how long it stays
@@ -76,9 +84,11 @@ result — no captions), the ids of jobs it finished (to never post twice) and t
   in the browser.
 
 ## Important to know
-Posting through your own browser is automated use of Facebook and Instagram. Meta's terms don't allow it, and Meta may
-limit or restrict an account that does it. ContentBee asks you to accept this before turning the browser route on, keeps
-posting slow (one post at a time, a few a day per account) and stops when a page looks unfamiliar instead of guessing.
+Posting through your own browser is automated use of Facebook, Instagram and LinkedIn. Meta's terms and LinkedIn's User
+Agreement don't allow it, and they may limit, restrict or close an account that does it. ContentBee tells you this and
+asks you to accept it before turning the browser route on, and again before you connect LinkedIn; you can always choose
+not to. It keeps posting slow (one post at a time, a few a day per account) and stops when a page looks unfamiliar
+instead of guessing.
 
 ## Contact
 Questions about this policy: write to ContentBee support from the app (Settings → Help) or the support address on the

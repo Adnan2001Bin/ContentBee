@@ -1031,6 +1031,8 @@ export const BrowserCandidateSchema = z.object({
   avatarUrl: z.string().nullable(),
   deviceIds: z.array(z.string()),
   linked: z.boolean(),
+  /** (LI1) Its kind, on a platform where a person may post as more than one (a page they manage or their profile). */
+  accountType: z.enum(["page", "profile"]).nullable().optional(),
 });
 export const BrowserHealthSchema = z.object({
   platform: PlatformIdSchema,
@@ -1052,6 +1054,8 @@ export const BrowserStatusSchema = z.object({
   defaultRoute: PublishRouteSchema,
   /** When the risk notice was accepted (needed before the browser route can be chosen or a browser paired). */
   ackAt: WallTimeSchema.nullable(),
+  /** (LI1) The platforms whose own notice this workspace accepted, and when (the registry says which need one). */
+  notices: z.record(z.string(), WallTimeSchema),
   paused: z.boolean(),
   /** ContentBee's kill switch (BROWSER_ROUTE_ENABLED off). */
   switchedOff: z.boolean(),
@@ -1066,7 +1070,11 @@ export const BrowserStatusSchema = z.object({
 export const SetRouteInputSchema = z.object({ route: PublishRouteSchema.nullable(), understood: z.boolean().optional() }).strict();
 export const PairCodeOutSchema = z.object({ code: z.string(), expiresAt: WallTimeSchema });
 export const PauseBrowserInputSchema = z.object({ paused: z.boolean() }).strict();
+/** `platform` (LI1): look on this platform only (the connect dialog); missing = every one the workspace may open. */
+export const ScanInputSchema = z.object({ platform: PlatformIdSchema.optional() }).strict();
 export const ScanOutSchema = z.object({ started: z.number().int() });
+/** (LI1) "I understand" on a platform's own notice. */
+export const PlatformNoticeInputSchema = z.object({ platform: PlatformIdSchema, understood: z.literal(true) }).strict();
 export const LinkBrowserAccountInputSchema = z.object({ platform: PlatformIdSchema, externalId: z.string().min(1).max(100) }).strict();
 export const ConnectInputSchema = z.object({ platform: PlatformIdSchema }).strict();
 export const ConnectOutSchema = z.object({ redirectUrl: z.string(), state: z.string() });

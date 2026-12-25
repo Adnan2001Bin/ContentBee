@@ -418,6 +418,9 @@ export const workspaces = pgTable(
     browserAckBy: uuid(),
     /** (X1) "Pause browser posting": jobs wait (and fail after the grace window) instead of going to the browser. */
     browserPaused: boolean().notNull().default(false),
+    /** (LI1) The platforms whose own risk notice was accepted, when and by whom ({ [platform]: { at, by } }; the registry
+     *  says which need one). Without it the extension never opens that platform for this workspace. */
+    platformNotices: jsonb().$type<Record<string, { at: string; by: string | null }>>().notNull().default({}),
     /** (AD1) Suspended by ContentBee staff: nothing publishes, no schedule runs for it, members can't make changes. */
     suspendedAt: tstz(),
     createdAt: createdAt(),

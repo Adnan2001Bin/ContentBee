@@ -17,6 +17,7 @@ import { api, ApiError } from "@/lib/api";
 import { useSystemSettings } from "@/lib/api/use-system-settings";
 import { modeForArea, readApiModeEnv } from "@/lib/api/real/mode";
 import { registry } from "@contentbee/shared/platforms/registry";
+import { enabledPlatformNames } from "@contentbee/shared/rules/registry-text";
 import { PASSWORD_MIN } from "@contentbee/shared/rules/password";
 import { googleErrorText } from "@contentbee/shared/rules/sign-in";
 import { PreviewBubble } from "./landing-hero";
@@ -55,7 +56,7 @@ export function AuthPage({ initialMode }: { initialMode: AuthMode }) {
   const planId = params.get("plan");
   const plan = billing.data?.plans.find((p) => p.id === planId);
   const { days } = useSystemSettings().trial;
-  const platforms = registry.enabled().map((p) => p.name).join(" and ");
+  const platforms = enabledPlatformNames("disjunction");
   // (G1) "Continue with Google" only where Google sign-in is switched on; a Google sign-in that failed comes back with ?error=
   const options = useQuery({ queryKey: ["auth", "options"], queryFn: api.auth.options, staleTime: 5 * 60_000 });
   const [googleError, setGoogleError] = useState(() => googleErrorText(params.get("error")));

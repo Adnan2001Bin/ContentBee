@@ -43,7 +43,7 @@ describe("protocol", () => {
     expect(isPlatformUrl("https://user:pw@www.facebook.com/x")).toBe(false);
     expect(isAvatarUrl("https://scontent-lhr8-1.xx.fbcdn.net/a.jpg")).toBe(true);
     expect(isAvatarUrl("https://evil.example/a.jpg")).toBe(false);
-    for (const hosts of Object.values(PLATFORM_HOSTS)) for (const h of hosts) expect(h).toMatch(/(^|\.)(facebook|instagram)\.com$/);
+    for (const hosts of Object.values(PLATFORM_HOSTS)) for (const h of hosts) expect(h).toMatch(/(^|\.)(facebook|instagram|linkedin)\.com$/);
   });
 
   it("answers are checked per kind; bad avatars are dropped, not stored", () => {
@@ -96,6 +96,8 @@ describe("route rules", () => {
       const declared = (m.routes ?? []).includes("browser") && (m.status === "enabled" || m.status === "beta");
       expect(browserPlatforms().includes(m.id), m.id).toBe(declared);
       expect(platformRoute(m.id, "browser")).toBe((m.routes ?? []).includes("browser") ? "browser" : "api");
+      // (LI1) a plug-in without the workspace's route keeps its own (never a made-up official connection)
+      expect(platformRoute(m.id, "api")).toBe((m.routes ?? ["api"]).includes("api") ? "api" : "browser");
     }
     expect(platformRoute("facebook", "api")).toBe("api");
   });

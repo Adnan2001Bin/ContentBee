@@ -12,8 +12,9 @@
      claim about how customers behave without an own result; what's left empty becomes the rule planner's reason.
    Only VERIFIED and ESTIMATED research is given as evidence (F ids); AI suggestions come as unproven ideas without an
    id, and findings whose quote wasn't on the cited page are never given (A5 fix). */
+import { planFormats, takesFormat } from "@contentbee/shared/platforms/formats";
 import { registry } from "@contentbee/shared/platforms/registry";
-import { FORMATS, type Format, type PlatformId } from "@contentbee/shared/platforms/types";
+import type { Format, PlatformId } from "@contentbee/shared/platforms/types";
 import { announcesOffer, audienceWord, foreignColorWord, offerBacked, otherFormatIn, plannable, shopWordIn, unbackedPeopleClaim, type SoftwareFacts } from "@contentbee/shared/rules/facts";
 import { businessKind } from "@contentbee/shared/rules/business-kind";
 import { bestFreeHour, combinedGrid, type IdeaSpec } from "@contentbee/shared/rules/posts";
@@ -112,7 +113,11 @@ function common(f: StrategyFacts, products: StrategyFacts["products"]): Strategy
     country: f.country,
     season: f.season,
     uiLanguage: f.uiLanguage,
-    platforms: f.platforms.map((id) => ({ id, name: registry.manifest(id).name, formats: registry.manifest(id).formats })),
+    platforms: f.platforms.map((id) => {
+      const m = registry.manifest(id);
+      // (LI1) where a Reel goes out as an ordinary video, the planner is told so (it may still plan Reels for all)
+      return { id, name: m.name, formats: takesFormat(m, "reel") && !m.formats.includes("reel") ? [...m.formats, "reel (goes out as a video)"] : m.formats };
+    }),
     mix: f.mix,
     bestTimes: bestDays(f),
     products: products.slice(0, 16).map((p, i) => ({ ref: `P${i + 1}`, name: p.name, category: p.category })),
@@ -197,14 +202,17 @@ export function cleanWhy(raw: string, f: Pick<StrategyFacts, "offers" | "today" 
   return out.length >= 8 ? out : null;
 }
 
-const formatsOf = (platforms: readonly PlatformId[]): Format[] => FORMATS.filter((x) => platforms.every((p) => registry.manifest(p).formats.includes(x)));
+const formatsOf = (platforms: readonly PlatformId[]): Format[] => planFormats(platforms.map((p) => registry.manifest(p)));
 const PREFERRED: Format[] = ["image", "carousel", "reel", "story", "video", "text"];
 
-/** A format every platform takes: the AI's when it fits, else `fallback` when it fits, else the first that does. */
+/** A format every platform takes ((LI1) an opt-in one that can't is left out of the post later): the AI's when it fits,
+ *  else `fallback` when it fits, else the first that does. */
 export function fitFormat(asked: string, platforms: readonly PlatformId[], fallback?: Format): Format {
   const ok = formatsOf(platforms);
   const want = asked.trim().toLowerCase() as Format;
   if (ok.includes(want)) return want;
+  // (LI1) a Reel only for platforms without Reels is an ordinary video
+  if (want === "reel" && ok.includes("video")) return "video";
   if (fallback && ok.includes(fallback)) return fallback;
   return PREFERRED.find((x) => ok.includes(x)) ?? ok[0] ?? "image";
 }

@@ -3,6 +3,7 @@ import { fillUpTo, newDraft, productsFrom, tileColor, type ObData } from "@/comp
 import { registry } from "@contentbee/shared/platforms/registry";
 import { mockApi as api } from "../api";
 import { regionOptions } from "@contentbee/shared/fixtures";
+import { browserOnly } from "@contentbee/shared/rules/browser-route";
 import { resetDemo, useScenario } from "../scenario";
 import { getDb, nowWall } from "../state";
 import type { OnboardingDraft } from "@contentbee/shared/types";
@@ -58,13 +59,21 @@ describe("onboarding API", () => {
   });
 
   it("connects through the official login: one account per Page, or the linked professional account", async () => {
-    for (const m of registry.enabled()) {
+    for (const m of registry.enabled().filter((x) => !browserOnly(x))) {
       const { state } = await api.accounts.connect(m.id);
       const accounts = await api.accounts.completeConnect(m.id, state, "ok");
       expect(accounts.length).toBeGreaterThan(0);
       expect(accounts.every((a) => a.platform === m.id && a.token)).toBe(true);
       if (m.accountTypes[0] !== "page") expect(accounts.every((a) => a.note?.startsWith("Linked to"))).toBe(true);
     }
+  });
+
+  it("(LI1) a platform without an official login has none to open: it connects through the person's own browser", async () => {
+    const before = getDb().accounts.length;
+    const only = registry.enabled().filter(browserOnly);
+    expect(only.length).toBeGreaterThan(0);
+    for (const m of only) await expect(api.accounts.connect(m.id)).rejects.toThrow(`${m.name} connects through your own browser (Settings → Accounts).`);
+    expect(getDb().accounts.length).toBe(before);
   });
 
   it("a refused permission connects nothing", async () => {

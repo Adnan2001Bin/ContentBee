@@ -1,6 +1,7 @@
 /* Publishing engine for the demo: turns content items into platform posts and runs them through the
    platform adapters from the registry (all mock adapters in the frontend phase). */
 import { registry } from "@contentbee/shared/platforms/registry";
+import { platformNames } from "@contentbee/shared/rules/registry-text";
 import type { ConnectedAccount, MediaRef, PlatformId, PlatformPost } from "@contentbee/shared/platforms/types";
 import { addAudit, addNotification, getDb, nowWall, toInstant } from "./state";
 import type { ContentItem, PostStatus, PublishJob, SocialAccount } from "@contentbee/shared/types";
@@ -102,7 +103,7 @@ export async function publishPostNow(postId: string): Promise<PostStatus> {
   } else {
     item.status = "published";
     item.failReason = undefined;
-    const names = item.platforms.map((p) => registry.manifest(p).name).join(" and ");
+    const names = platformNames(item.platforms);
     addNotification("published", `“${item.title}” published on ${names}`);
     addAudit("ContentBee AI", db.workspace.modes[item.platforms[0]] === "autopilot" ? "autopilot" : "ai", `Published “${item.title}” on ${names}`);
   }

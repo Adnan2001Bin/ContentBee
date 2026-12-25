@@ -17,8 +17,10 @@ type PostRow = postsRepo.PostWithVersions;
 import { countryCode, holidaysBetween } from "@contentbee/shared/markets/holidays";
 import { markets } from "@contentbee/shared/markets/registry";
 import type { WorkspaceRegion } from "@contentbee/shared/markets/types";
+import { planFormats, takesFormat } from "@contentbee/shared/platforms/formats";
 import { registry } from "@contentbee/shared/platforms/registry";
 import type { PlatformId } from "@contentbee/shared/platforms/types";
+import { workspacePlatforms } from "@contentbee/shared/rules/workspace-platforms";
 import { promotable } from "@contentbee/shared/rules/brand-kit";
 import { proposeSlots, type BusySlot, type ProposedPost } from "@contentbee/shared/rules/campaign-plan";
 import { gridsWithStart, startingTimeNote } from "@contentbee/shared/markets/best-times";
@@ -104,14 +106,14 @@ export async function loadStrategy(s: ScopedTx, now: Date): Promise<Loaded> {
   const inSeason = promo.filter((p) => !offSeasonProduct({ name: p.name, tags: p.tags, category: p.category }, today, seasons));
   const pick = (inSeason.length ? inSeason : promo).map((p) => ({ id: p.id, name: p.name, category: p.category, words: productWords(p), stock: p.stock }));
   const accounts = (await accountsRepo.list(s)).map((a) => a.platform);
-  const enabled = registry.enabled().map((m) => m.id);
-  const connected = enabled.filter((id) => accounts.includes(id));
-  const platforms = (connected.length ? connected : enabled) as PlatformId[];
+  const connected = registry.enabled().map((m) => m.id).filter((id) => accounts.includes(id));
+  // (LI1) none connected yet: the platforms every workspace starts with (an opt-in one joins when it is connected)
+  const platforms: PlatformId[] = connected.length ? connected : workspacePlatforms([]);
   // (A5 re-test) Platforms without their own best-time data yet use the starting guess for the business's category and
   // region (markets/best-times.ts), and every planned post's reason says so.
   const start = gridsWithStart(await automationRepo.bestTimes(s), platforms, w.category ?? "", region.country);
   const grids = start.grids as Partial<Record<string, number[][]>>;
-  const timeNote = start.guessed.length ? startingTimeNote(w.category ?? "") : null;
+  const timeNote = start.guessed.length ? startingTimeNote(w.category ?? "", start.guessed as PlatformId[]) : null;
   // This week's research: only VERIFIED and ESTIMATED findings are evidence; AI suggestions are unproven ideas; a
   // finding whose quote wasn't on the cited page is never used (A5 fix).
   const last = await researchRepo.latest(s);
@@ -214,13 +216,13 @@ async function ownMedia(s: ScopedTx, productIds: string[]): Promise<{ photos: Re
 const videoFits = (v: mediaRepo.MediaRow, format: "reel" | "video", platforms: readonly PlatformId[]) =>
   platforms.every((p) => {
     const m = registry.manifest(p);
-    return !m.formats.includes(format) || !ownVideoChecks(m, format, { seconds: v.durationMs != null ? v.durationMs / 1000 : null, width: v.width, height: v.height, bytes: Number(v.bytes ?? 0), mime: v.mime }).some((c) => c.status === "fail");
+    return !takesFormat(m, format) || !ownVideoChecks(m, format, { seconds: v.durationMs != null ? v.durationMs / 1000 : null, width: v.width, height: v.height, bytes: Number(v.bytes ?? 0), mime: v.mime }).some((c) => c.status === "fail");
   });
 
 /** (B11a) Each new post counts against the plan's posts (plan credits first, then top-ups): only as many as are left
  *  are made (all of them while the workspace is unbilled); `usageNotice` sends the 80% / 100% notice afterwards. */
 export async function insertIdeas(s: ScopedTx, at: { tz: string; captionLanguages: string[]; now?: Date }, specs: IdeaSpec[], createdBy: string | null): Promise<PostRow[]> {
-  const enabled = registry.enabled().map((m) => m.id);
+  const enabled = await accountsRepo.workPlatforms(s);
   const out: PostRow[] = [];
   const photosOf = new Map<string, mediaRepo.MediaRow[]>();
   const now = at.now ?? new Date();
@@ -353,7 +355,7 @@ export async function playbookContext(s: ScopedTx, l: Pick<Loaded, "facts" | "ca
     ownVideos: videoIds.length,
     videoIds,
     platforms,
-    accepts: (ps, f) => (ps.length ? ps : platforms).every((id) => registry.manifest(id).formats.includes(f)),
+    accepts: (ps, f) => planFormats((ps.length ? ps : platforms).map((id) => registry.manifest(id))).includes(f),
     photos: Object.fromEntries([...photos].map(([id, m]) => [id, m.filter((x) => x.kind === "image").length])),
     audienceHours,
     timeNote: l.facts.timeNote ?? null,
@@ -405,7 +407,7 @@ export async function planWeekRun(d: PlanDeps, ref: PlanRef, date: string, progr
   const playbookOn = (await withWorkspace(d.db, ref.workspaceId, (s) => billingRepo.state(s))).gates.includes("playbook");
   const exp = !playbookOn ? null : pickExperiment(
     specs.filter((x) => !(ctx.l.pausedUntil && x.at < ctx.l.pausedUntil)),
-    { week: weekNumber(ctx.first), grid: ctx.l.grid, avoid: ctx.l.facts.avoid ?? [], used: formatsUsed(ctx.existing), fmt: { hour: ctx.l.fmt.time }, dow: mondayIndex, accepts: (p, f) => (p.platforms?.length ? p.platforms : ctx.l.facts.platforms).every((id) => registry.manifest(id).formats.includes(f)) },
+    { week: weekNumber(ctx.first), grid: ctx.l.grid, avoid: ctx.l.facts.avoid ?? [], used: formatsUsed(ctx.existing), fmt: { hour: ctx.l.fmt.time }, dow: mondayIndex, accepts: (p, f) => planFormats((p.platforms?.length ? p.platforms : ctx.l.facts.platforms).map((id) => registry.manifest(id))).includes(f) },
   );
   if (exp) {
     const i = specs.indexOf(specs.filter((x) => !(ctx.l.pausedUntil && x.at < ctx.l.pausedUntil))[exp.index]);
@@ -602,7 +604,7 @@ export function firstWeekFacts(i: FirstWeekInput): { facts: WeekFacts; brain: st
     farHolidays: [...new Set(holidaysBetween(i.region, today, addDays(today, 366), kind).filter((h) => !near.has(h.id)).map((h) => h.name))],
     campaigns: [],
     offers: [],
-    timeNote: startingTimeNote(i.category),
+    timeNote: startingTimeNote(i.category, i.platforms),
     ...(software ? { businessType: i.category, software } : {}),
     days,
     existing: [],

@@ -21,7 +21,7 @@ import { MissedChoices, missedOf } from "@/components/publish/missed-choices";
 import { Skeleton } from "@/components/ui/skeleton";
 import { EmptyState, ErrorState } from "@/components/ui/states";
 import { api } from "@/lib/api";
-import { useCampaigns, useJobs, usePosts, useProducts, useRegionFmt, useWorkspace } from "@/lib/api/hooks";
+import { useCampaigns, useJobs, usePosts, useProducts, useRegionFmt, useWorkPlatforms, useWorkspace } from "@/lib/api/hooks";
 import { imageEngineOn, needOf } from "@/lib/own-photo";
 import { needAction } from "@contentbee/shared/rules/own-photo";
 import { failedJobsOf, platformOutcome } from "@contentbee/shared/rules/publishing";
@@ -62,6 +62,7 @@ export function QueuePage() {
   });
 
   const all = posts.data ?? [];
+  const platforms = useWorkPlatforms({ seen: all.flatMap((p) => p.platforms) });
   useServerOutcomes(all, refresh);
   const byPf = (p: ContentItem) => !pf || p.platforms.includes(pf);
   const upcoming = all.filter((p) => ["scheduled", "approved"].includes(p.status)).sort((a, b) => a.scheduledAt.localeCompare(b.scheduledAt));
@@ -115,7 +116,7 @@ export function QueuePage() {
               </div>
               <div className="flex flex-wrap gap-1.5 pb-2" role="group" aria-label="Platform">
                 <Chip selected={!pf} onClick={() => setPf("")}>All</Chip>
-                {registry.enabled().map((m) => <Chip key={m.id} selected={pf === m.id} onClick={() => setPf(pf === m.id ? "" : m.id)}><PlatformIcon id={m.id} />{m.name}</Chip>)}
+                {platforms.map((m) => <Chip key={m.id} selected={pf === m.id} onClick={() => setPf(pf === m.id ? "" : m.id)}><PlatformIcon id={m.id} />{m.name}</Chip>)}
               </div>
             </div>
             <div id="queue-panel" role="tabpanel" aria-labelledby={`tab-${tab}`}>

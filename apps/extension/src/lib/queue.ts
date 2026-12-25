@@ -35,7 +35,7 @@ export type QueueDeps = {
   timeoutMs?: (kind: Job["body"]["kind"]) => number;
 };
 
-export const TIMEOUT_MS = { publish: 8 * 60_000, readMetrics: 2 * 60_000, listAccounts: 2 * 60_000, ping: 10_000, readTrends: 18 * 60_000, readInsights: 18 * 60_000, readComments: 18 * 60_000, postReply: 2 * 60_000 } as const;
+export const TIMEOUT_MS = { publish: 8 * 60_000, readMetrics: 2 * 60_000, listAccounts: 3 * 60_000, ping: 10_000, readTrends: 18 * 60_000, readInsights: 18 * 60_000, readComments: 18 * 60_000, postReply: 2 * 60_000 } as const;
 /** (R2) The jobs that read pages at a human pace. */
 const isRead = (j: Job) => j.body.kind === "readTrends" || j.body.kind === "readInsights" || j.body.kind === "readComments";
 /** (R4) The comment a reply answers, as remembered in `done` (one answer per comment from this browser). */

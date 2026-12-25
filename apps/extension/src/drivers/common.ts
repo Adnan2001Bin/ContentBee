@@ -86,22 +86,70 @@ export async function waitFor<T>(get: () => T | null | undefined | false, what: 
   }
 }
 
+/** Words a dialog's name may be told by; any other name (a chat's, a person's) is only counted. */
+const DIALOG_WORDS = /\b(post|posts|create|edit|crop|media|photo|photos|video|reel|cover|upload|share|sharing|settings|audience|schedule|save|discard|draft|comment|reply|security|check|confirm|log in|sign in|welcome|notifications?|try|premium|get the app)\b/i;
+
 /** A short, content-free note on what the page showed when a wait ran out: counts and control names only (no post
- *  text, no personal data), so a live failure says which step's layout differed. */
+ *  text, no personal data), so a live failure says which step's layout differed. Parts with nothing to say are left
+ *  out (an error's message is cut at 300 characters). */
 function pageNote(): string {
   try {
-    const dialogs = [...document.querySelectorAll<HTMLElement>('[role="dialog"]')].map((d) => (d.getAttribute("aria-label") || d.querySelector("h1,h2,[role=heading]")?.textContent || "").trim().slice(0, 30));
-    const menus = [...document.querySelectorAll<HTMLElement>('[role="menu"],[role="listbox"]')].length;
-    const links = [...document.querySelectorAll<HTMLElement>('a[role="link"],[role="menuitem"]')].map((a) => (a.innerText || "").trim()).filter((t) => /^(post|live video|ad|create)$/i.test(t));
-    const svg = [...document.querySelectorAll("svg[aria-label]")].map((x) => x.getAttribute("aria-label")).filter((t) => /^(new post|create|post)$/i.test(t ?? ""));
-    // (R3 follow-up) post units and the post buttons' generic names (counts and fixed words only)
-    const articles = document.querySelectorAll('[role="article"]').length;
-    const units = document.querySelectorAll("[aria-posinset]").length;
-    const acts = [...new Set([...document.querySelectorAll<HTMLElement>('[role="button"][aria-label]')].map((b) => (b.getAttribute("aria-label") ?? "").trim()).filter((t) => /^(like|remove like|leave a comment|comment|share|reply|send)$/i.test(t)))];
-    return ` [page: ${document.visibilityState}, ${innerWidth}x${innerHeight}, dialogs ${dialogs.length}${dialogs.length ? " (" + dialogs.join("|") + ")" : ""}, menus ${menus}, menu links ${links.join("|") || "none"}, icons ${svg.join("|") || "none"}, articles ${articles}, units ${units}, buttons ${acts.join("|") || "none"}, path ${location.pathname.split("/")[1]?.slice(0, 12) || "/"}]`;
+    const words = (list: (string | null | undefined)[], re: RegExp) => [...new Set(list.map((t) => clean(t).toLowerCase()).filter((t) => re.test(t)))].join("|");
+    const texts = (selector: string) => [...document.querySelectorAll<HTMLElement>(selector)].map((e) => e.innerText);
+    const labels = (selector: string) => [...document.querySelectorAll(selector)].map((e) => e.getAttribute("aria-label"));
+    const dialogs = deepAll('[role="dialog"], dialog[open]').map((d) => clean(d.getAttribute("aria-label") || d.querySelector("h1,h2,[role=heading]")?.textContent).slice(0, 30)).map((n) => (DIALOG_WORDS.test(n) ? n : "other"));
+    const parts: [string, string | number][] = [
+      ["dialogs", dialogs.length ? `${dialogs.length} (${dialogs.join("|")})` : 0],
+      // (LI1) the controls and text boxes a driver looks for, also inside shadow roots
+      ["controls", words(deepAll('button, [role="button"], [role="menuitem"]').map((b) => b.getAttribute("aria-label") || b.innerText), /^(start a post|create|create a post|add media|next|done|post|view post|me|upload from computer|save|reply|comment)$/)],
+      ["boxes", deepAll('[contenteditable="true"]').length],
+      ["shadow roots", roots().length - 1],
+      ["menus", document.querySelectorAll('[role="menu"],[role="listbox"]').length],
+      ["menu links", words(texts('a[role="link"],[role="menuitem"]'), /^(post|live video|ad|create)$/)],
+      ["icons", words(labels("svg[aria-label]"), /^(new post|create|post)$/)],
+      // (R3 follow-up) post units and the post buttons' generic names (counts and fixed words only)
+      ["articles", document.querySelectorAll('[role="article"]').length],
+      ["units", document.querySelectorAll("[aria-posinset]").length],
+      ["buttons", words(labels('[role="button"][aria-label]'), /^(like|remove like|leave a comment|comment|share|reply|send)$/)],
+    ];
+    const shown = parts.filter(([, v]) => v).map(([k, v]) => `, ${k} ${v}`);
+    return ` [page: ${document.visibilityState}, ${innerWidth}x${innerHeight}, path ${location.pathname.split("/")[1]?.slice(0, 12) || "/"}${shown.join("")}]`;
   } catch {
     return "";
   }
+}
+
+/* ---------- (LI1) pages that draw their dialogs inside a shadow root ---------- */
+
+/** The page and every open shadow root in it. A dialog drawn in one is invisible to a plain querySelector. */
+export function roots(root: ParentNode = document): ParentNode[] {
+  const out: ParentNode[] = [root];
+  for (const el of root.querySelectorAll<HTMLElement>("*")) if (el.shadowRoot) out.push(...roots(el.shadowRoot));
+  return out;
+}
+/** Like querySelectorAll, also inside open shadow roots. */
+export const deepAll = <T extends HTMLElement = HTMLElement>(selector: string, root: ParentNode = document): T[] => roots(root).flatMap((r) => [...r.querySelectorAll<T>(selector)]);
+
+/** The element that has the focus, also when it sits inside a shadow root. */
+export function activeElement(): Element | null {
+  let a = document.activeElement;
+  while (a?.shadowRoot?.activeElement) a = a.shadowRoot.activeElement;
+  return a;
+}
+/** Whether this element (or something in it) has the focus. */
+export const hasFocus = (el: HTMLElement) => {
+  const a = activeElement();
+  return !!a && (el === a || el.contains(a));
+};
+/** The element drawn at a viewport point, also when it sits inside a shadow root. */
+function atPoint(x: number, y: number): Element | null {
+  let hit = document.elementFromPoint(x, y);
+  while (hit?.shadowRoot) {
+    const inner = hit.shadowRoot.elementFromPoint(x, y);
+    if (!inner || inner === hit) break;
+    hit = inner;
+  }
+  return hit;
 }
 
 /** A click the way a person's click arrives (pointer, mouse, click). */
@@ -148,15 +196,16 @@ export async function clickTrusted(el: HTMLElement, ctx: DriverCtx): Promise<boo
   const x = Math.round(r.left + r.width / 2);
   const y = Math.round(r.top + r.height / 2);
   if (x < 0 || y < 0 || x > window.innerWidth || y > window.innerHeight) return false;
-  const hit = document.elementFromPoint(x, y);
-  if (!hit || !(hit === el || el.contains(hit))) return false;
+  const on = (hit: Element | null) => !!hit && (hit === el || el.contains(hit));
+  if (!on(document.elementFromPoint(x, y)) && !on(atPoint(x, y))) return false;
   return ctx.trustedClick(x, y);
 }
 
 /** Puts the caret at the end of a text box (focused). */
 export function focusEnd(box: HTMLElement) {
   box.focus();
-  const sel = window.getSelection();
+  const root = box.getRootNode() as Document | (ShadowRoot & { getSelection?(): Selection | null });
+  const sel = ("getSelection" in root ? root.getSelection?.() : null) ?? window.getSelection();
   if (!sel) return;
   const r = document.createRange();
   r.selectNodeContents(box);
@@ -172,7 +221,7 @@ export async function typeCaption(box: HTMLElement, text: string, ctx: DriverCtx
   click(box);
   focusEnd(box);
   await ctx.pace();
-  if (ctx.trustedType && document.activeElement && (box === document.activeElement || box.contains(document.activeElement))) {
+  if (ctx.trustedType && hasFocus(box)) {
     if (await ctx.trustedType(text)) {
       await sleep(300);
       return "trusted";
@@ -201,8 +250,8 @@ export function setFiles(input: HTMLInputElement, files: File[]) {
   input.dispatchEvent(new Event("change", { bubbles: true }));
 }
 
-/** The page's UI language ("en" from "en-GB"). */
-export const uiLang = () => (document.documentElement.lang || "").toLowerCase().split("-")[0];
+/** The page's UI language ("en" from "en-GB" or "en_US"). */
+export const uiLang = () => (document.documentElement.lang || "").toLowerCase().split(/[-_]/)[0];
 
 /** The page text, read only to look for known states (never sent anywhere). */
 export const pageText = () => clean(document.body?.innerText ?? "");

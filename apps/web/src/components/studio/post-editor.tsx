@@ -30,7 +30,7 @@ import { Segmented } from "@/components/ui/segmented";
 import { Skeleton } from "@/components/ui/skeleton";
 import { ErrorState } from "@/components/ui/states";
 import { api, type PostDraft } from "@/lib/api";
-import { useAccounts, useAnalytics, useCampaigns, useProducts, useRegionFmt, useWorkspace } from "@/lib/api/hooks";
+import { useAccounts, useAnalytics, useCampaigns, useProducts, useRegionFmt, useWorkPlatforms, useWorkspace } from "@/lib/api/hooks";
 import { useOfferedLanguage } from "@/lib/api/use-system-settings";
 import { bestHour } from "@contentbee/shared/rules/campaign-plan";
 import { productArt, postArt, type ArtProduct } from "@/lib/product-art";
@@ -138,6 +138,8 @@ function Editor({ p, ws, products, fmt }: { p: ContentItem; ws: Workspace; produ
   const [give, setGive] = useState(() => ({ prize: p.giveaway?.prize ?? "", howToEnter: p.giveaway?.howToEnter ?? "", endsOn: p.giveaway?.endsOn ?? "" }));
   const giveRef = useRef<HTMLDivElement>(null);
   const [included, setIncluded] = useState<PlatformId[]>(p.platforms);
+  // (LI1) the tabs: the workspace's own platforms, and any other this post is still on
+  const tabs = useWorkPlatforms({ seen: [...p.platforms, ...included] });
   const [versions, setVersions] = useState<Versions>(() => Object.fromEntries(enabled.map((m) => [m.id, versionFor(p, m, ws.brand.hashtags)])));
   const [plat, setPlat] = useState<PlatformId>(p.platforms[0] ?? enabled[0].id);
   const [langs, setLangs] = useState<LanguageCode[]>(() => [...new Set([...ws.languages.captions, ...(Object.keys(p.captions) as LanguageCode[]).filter((l) => p.captions[l])])]);
@@ -454,7 +456,7 @@ function Editor({ p, ws, products, fmt }: { p: ContentItem; ws: Workspace; produ
       {/* platform versions */}
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-line">
         <div role="tablist" aria-label="Platform versions" className="-mb-px flex gap-1 overflow-x-auto [scrollbar-width:none]">
-          {enabled.map((x) => {
+          {tabs.map((x) => {
             const inc = included.includes(x.id);
             return (
               <button

@@ -87,7 +87,8 @@ describe.skipIf(!run)("browser route (X1)", () => {
     const t = await team();
     const s = BrowserStatusSchema.parse((await t.as("viewer").get("/v1/browser")).json());
     expect(s.route).toBe("api");
-    expect(s.platforms.sort()).toEqual(["facebook", "instagram"]);
+    expect(s.platforms.sort()).toEqual(["facebook", "instagram", "linkedin"]);
+    expect(s.notices).toEqual({});
     expect((await t.as("owner").post("/v1/browser/route", { route: "browser" })).statusCode).toBe(422);
     expect((await t.as("owner").post("/v1/browser/pair-code")).statusCode).toBe(422);
     expect((await t.as("editor").post("/v1/browser/route", { route: "browser", understood: true })).statusCode).toBe(403);

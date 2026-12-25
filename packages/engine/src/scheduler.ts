@@ -290,7 +290,7 @@ export async function collectMetrics(e: Engine, ref: MetricsRef): Promise<boolea
   const { job } = got;
   // (X1) A post made through the browser is read from its page in the browser (source "browser"): fewer numbers than
   // the platform's insights, stored as shown.
-  const browser = (job.checkpoint as publishingRepo.Checkpoint | null)?.route === "browser" && !!e.browser;
+  const browser = (job.checkpoint as publishingRepo.Checkpoint | null)?.route === "browser";
   const adapter = browser ? browserAdapter(e, ref.workspaceId, job.platform, job.socialAccountId) : e.adapters.get(job.platform);
   const m = await adapter.metrics(job.externalId!, got.conn);
   return withWorkspace(e.db, ref.workspaceId, async (s) => {

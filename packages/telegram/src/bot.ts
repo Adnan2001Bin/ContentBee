@@ -30,10 +30,12 @@ import { plannedText } from "@contentbee/shared/rules/strategy";
 import { platformCounts } from "@contentbee/shared/rules/auto-plan";
 import { needsPersonText, type PostReview } from "@contentbee/shared/rules/review";
 import type { Role, TelegramButton, WallTime } from "@contentbee/shared/types";
-import { TelegramError, type BotClient, type Photo, type Video } from "./client";
+import { CAPTION_MAX, TelegramError, TEXT_MAX, type BotClient, type Photo, type Video } from "./client";
 import { candidateVideo, TELEGRAM_VIDEO_MAX_BYTES, type VideoUse } from "@contentbee/shared/rules/video";
 import { isVideoFormat, WAITING_FOR_VIDEO } from "@contentbee/shared/rules/own-video";
-import { keyboard, textWithLink } from "./render";
+import { platformNames as namesOf } from "@contentbee/shared/rules/registry-text";
+import { otherTexts, type VersionTexts } from "@contentbee/shared/rules/writing";
+import { keyboard, previewMessage, textWithLink } from "./render";
 
 export type Log = { info: (o: object, msg?: string) => void; warn: (o: object, msg?: string) => void; error: (o: object, msg?: string) => void };
 
@@ -85,7 +87,8 @@ export async function place(s: ScopedTx, clock: Clock): Promise<Place> {
   };
 }
 
-export const platformNames = (ids: string[]) => ids.map((p) => (registry.has(p) ? registry.manifest(p).name : p)).join(" and ");
+/** Platform names in a sentence, in the bot's language. */
+export const platformNames = (ids: string[]) => namesOf(ids, languages.uiLanguages()[0]?.code);
 
 /** "HH:mm" inside [from, to) on a 24-hour clock, across midnight when from > to. */
 export function inQuietHours(hhmm: string, q: { on: boolean; from: string; to: string }): boolean {
@@ -216,7 +219,8 @@ export class Bot implements Notifier {
     return bytes ? { photo: { bytes, mime: img.mime, name: img.name || "post.jpg" }, mediaId: img.id } : { mediaId: img.id };
   }
 
-  /** A post's preview for one chat: title, caption and the line with platforms, time and quality. */
+  /** A post's preview for one chat: title, caption (and (LI1) the text of a platform with its own) and the line with
+   *  platforms, time and quality. Texts too long for the message are cut, with a link to the post. */
   async preview(p: Place, chat: Chat, postId: string, line?: string, imageSeed?: number | null): Promise<Outgoing | null> {
     const post = await postsRepo.get(p.s, postId);
     if (!post) return null;
@@ -243,8 +247,19 @@ export class Bot implements Notifier {
     const needLine = ask.need && ask.need.kind !== "video" ? `\n📷 ${needText(ask.need)}${ask.textOk ? ` ${ask.note}` : ""}` : "";
     const warnLines = ask.warnings.map((w) => `\n⚠️ ${w}`).join("");
     const extra = waitLine + needLine + warnLines + tipLine + big;
-    const link = ask.need && ask.need.kind !== "video" ? { href: `/app/studio/${postId}`, label: needAction(ask.need) } : tooBig ? { href: `/app/studio/${postId}`, label: "Watch the video" } : null;
-    return this.say(p, chat, { kind: "preview", text: text + extra, postId, buttons: approveButtonsFor({ format: post.format, hasVideo: !!video || !!tooBig || post.hasVideo, videoMaker: this.d.videoMaker, imageEngine: imageEngineOn(), needsMedia: !!ask.need && ask.need.kind !== "video", textOk: ask.textOk }), imageSeed: imageSeed ?? null, imageMediaId: mediaId ?? null, send: `📝 ${post.title}\n\n${caption}\n\n${text}${extra}`.trim(), ...(link ? { link } : {}), ...(video ? { video } : photo ? { photo } : {}) });
+    let link = ask.need && ask.need.kind !== "video" ? { href: `/app/studio/${postId}`, label: needAction(ask.need) } : tooBig ? { href: `/app/studio/${postId}`, label: "Watch the video" } : null;
+    const t = chatTexts(languages.uiLanguages()[0]?.code ?? "");
+    const others = otherTexts(post.versions.map((v): VersionTexts => ({ platform: v.platform as PlatformId, captions: (v.captions ?? {}) as Record<string, string> })), p.defaultLanguage);
+    const shown = () => previewMessage({
+      title: post.title,
+      texts: [{ text: caption }, ...others.map((g) => ({ label: t.ownText(platformNames(g.platforms)), text: g.text.trim() }))],
+      lines: text + extra,
+      more: t.textsCut,
+      // a link that can't be a button goes in the text (local development)
+      max: (photo || video ? CAPTION_MAX : TEXT_MAX) - textWithLink("", link, this.d.appOrigin).length,
+    });
+    if (shown().cut) link ??= { href: `/app/studio/${postId}`, label: t.openInApp };
+    return this.say(p, chat, { kind: "preview", text: text + extra, postId, buttons: approveButtonsFor({ format: post.format, hasVideo: !!video || !!tooBig || post.hasVideo, videoMaker: this.d.videoMaker, imageEngine: imageEngineOn(), needsMedia: !!ask.need && ask.need.kind !== "video", textOk: ask.textOk }), imageSeed: imageSeed ?? null, imageMediaId: mediaId ?? null, send: shown().text, ...(link ? { link } : {}), ...(video ? { video } : photo ? { photo } : {}) });
   }
 
   /** (I1) What the post needs from the owner (with the image engine off), whether approving it as a text post works

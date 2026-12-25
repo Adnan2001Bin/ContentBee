@@ -1,6 +1,9 @@
 import { defineConfig, devices } from "@playwright/test";
 
-const PORT = 3100;
+/* The demo's own dev server. `E2E_WEB_PORT` picks another port (and its own build folder) when a dev server with the real
+   API already runs on 3100: without it the tests would reuse that one and act on its data. */
+const OTHER = process.env.E2E_WEB_PORT;
+const PORT = Number(OTHER ?? 3100);
 const baseURL = `http://localhost:${PORT}`;
 
 export default defineConfig({
@@ -19,5 +22,6 @@ export default defineConfig({
     url: baseURL,
     reuseExistingServer: !process.env.CI,
     timeout: 120_000,
+    ...(OTHER ? { env: { NEXT_DIST_DIR: ".next-e2e-mock", NEXT_PUBLIC_API_MODE: "mock", NEXT_PUBLIC_API_REAL_AREAS: "", API_PROXY_URL: "" } } : {}),
   },
 });

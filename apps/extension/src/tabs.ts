@@ -4,7 +4,7 @@
 import { BROWSER_PLATFORMS, isPlatformUrl, PACE, type AccountsData, type BrowserPlatform, type Job } from "@contentbee/shared/rules/browser-protocol";
 import { pageGap } from "@contentbee/shared/rules/trends";
 import type { StepResult } from "./drivers/common";
-import { accountsStep, firstStep, MAX_STEPS, type Step } from "./drivers/plan";
+import { accountsStep, firstStep, MAX_ACCOUNT_STEPS, MAX_STEPS, type Step } from "./drivers/plan";
 import type { ExecuteCtx, Outcome } from "./lib/queue";
 import { K, type DevSettings, type KV } from "./lib/store";
 import { CHUNK_BYTES, type PortIn, type PortOut } from "./runner/port";
@@ -65,7 +65,13 @@ export function createExecutor(d: ExecutorDeps) {
         let lastFail: Fail | null = null;
         for (const p of b.platforms) {
           try {
-            const r = await runStep(tab, accountsStep(p), b, [], { pace, scale }, flags, ctx);
+            // (LI1) some platforms show the accounts on more than one page (a short, fixed list of pages)
+            let step = accountsStep(p);
+            let r = await runStep(tab, step, b, [], { pace, scale }, flags, ctx);
+            for (let i = 1; "next" in r && i < MAX_ACCOUNT_STEPS && isPlatformUrl(r.next.url, p); i++) {
+              step = { platform: p, ...r.next };
+              r = await runStep(tab, step, b, [], { pace, scale }, flags, ctx);
+            }
             if (!("done" in r)) throw new StepFailed({ ok: false, code: "ui_changed", message: "The accounts page looked different.", stage: "before_submit" });
             const got = r.done as AccountsData;
             merged.accounts.push(...got.accounts);

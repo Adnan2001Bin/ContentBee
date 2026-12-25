@@ -3,6 +3,8 @@
    service call when they talk to the platform. */
 import { and, asc, eq, gt, inArray, isNull, sql } from "drizzle-orm";
 import { uuidv7 } from "@contentbee/config";
+import type { PlatformId } from "@contentbee/shared/platforms/types";
+import { workspacePlatforms } from "@contentbee/shared/rules/workspace-platforms";
 import { accountMetricsDaily, oauthStates, pendingConnections, postMetrics, posts, postVersions, publishJobs, socialAccounts } from "../schema";
 import type { ScopedTx } from "../scope";
 
@@ -50,6 +52,11 @@ export async function get(s: ScopedTx, id: string): Promise<AccountView | null> 
 export async function forPlatform(s: ScopedTx, platform: string): Promise<AccountView | null> {
   const [row] = await s.tx.select(view).from(socialAccounts).where(and(live(s), eq(socialAccounts.platform, platform)));
   return row ?? null;
+}
+
+/** (LI1) The platforms this workspace works with: new posts, plans and defaults use these (rules/workspace-platforms.ts). */
+export async function workPlatforms(s: ScopedTx): Promise<PlatformId[]> {
+  return workspacePlatforms((await list(s)).map((a) => a.platform));
 }
 
 /** The encrypted tokens of an account, for the code that calls the platform. */

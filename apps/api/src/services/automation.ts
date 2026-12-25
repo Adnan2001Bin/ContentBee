@@ -2,8 +2,9 @@
    `projectWeek`. (A8) Videos: with the video engine, "Make video" writes the storyboard (the AI, or the simple
    `planScenes`) and renders on the worker as one job, "Render" renders again, and "Use video" puts the MP4 on the post;
    without it (AI off, the demo) the stand-in answers at once. */
-import { aiRepo, automationRepo, campaignsRepo, mediaRepo, postsRepo, productsRepo, withWorkspace } from "@contentbee/db";
+import { accountsRepo, aiRepo, automationRepo, campaignsRepo, mediaRepo, postsRepo, productsRepo, withWorkspace } from "@contentbee/db";
 import * as F from "@contentbee/shared/fixtures";
+import { fitPlatforms, takesFormat } from "@contentbee/shared/platforms/formats";
 import { registry } from "@contentbee/shared/platforms/registry";
 import type { PlatformId } from "@contentbee/shared/platforms/types";
 import { projectWeek, RECOMMENDED_RULES } from "@contentbee/shared/rules/automation";
@@ -335,7 +336,8 @@ export async function newVideoFromTelegram(deps: ServiceDeps, ctx: WorkspaceCtx,
   return startRender(deps, ctx, postId, has ? { plan: false, via: "telegram", notify: true, fresh: true } : { plan: true, template: TEMPLATES[0].key, via: "telegram", notify: true });
 }
 
-/** Puts the finished video on the post: a reel, on the platforms that take reels. (A8) With the engine the rendered
+/** Puts the finished video on the post: a reel, on the platforms that take reels ((LI1) one without Reels posts it as an
+ *  ordinary video; a post only for those is a video post). (A8) With the engine the rendered
  *  MP4 becomes the post's media (publishing sends it), and the gate runs again with the video's checks. */
 export function useVideo(deps: ServiceDeps, ctx: WorkspaceCtx, postId: string): Promise<ContentItem> {
   return withWorkspace(deps.db, ctx.workspaceId, async (s) => {
@@ -351,12 +353,13 @@ export function useVideo(deps: ServiceDeps, ctx: WorkspaceCtx, postId: string): 
     if ((await renderRun(s, v, deps.clock.now()))?.alive) throw new HttpError("conflict", "The video is still being made.");
     // (A8 re-test 2) with the engine off the file is what there is (an edit since can't be rendered): it may still go on
     if (!out || (v.renderState !== "done" && engineOn(deps)) || v.outputMediaId !== out.mediaId) throw new HttpError("invalid", "Render the video first.");
-    const reels = (id: string) => registry.manifest(id as PlatformId).formats.includes("reel");
+    const reels = (id: string) => takesFormat(registry.manifest(id as PlatformId), "reel");
     let keep = p.versions.filter((x) => reels(x.platform));
     if (!keep.length) {
       const base = (p.versions[0]?.captions ?? {}) as Record<string, string>;
-      keep = registry.enabled().filter((m) => m.formats.includes("reel")).map((m, position) => ({ ...p.versions[0], workspaceId: s.workspaceId, postId, platform: m.id, position, captions: base, hashtags: [], ratio: "" }));
+      keep = (await accountsRepo.workPlatforms(s)).filter(reels).map((platform, position) => ({ ...p.versions[0], workspaceId: s.workspaceId, postId, platform, position, captions: base, hashtags: [], ratio: "" }));
     }
+    const { format } = fitPlatforms("reel", keep.map((x) => x.platform as PlatformId), (id) => registry.manifest(id));
     // each version takes the video's shape from the registry (not the image ratio it had)
     const shape = (id: string) => videoRatio(registry.manifest(id as PlatformId), out) ?? "";
     await postsRepo.setVersions(s, postId, keep.map((x) => ({ platform: x.platform, captions: x.captions as Record<string, string>, hashtags: x.hashtags, ratio: shape(x.platform) })));
@@ -365,7 +368,7 @@ export function useVideo(deps: ServiceDeps, ctx: WorkspaceCtx, postId: string): 
     await postsRepo.setMedia(s, postId, [out.mediaId]);
     await automationRepo.upsertVideo(s, postId, { info: { ...infoOf(v), used: out } });
     if (was && was !== out.mediaId) await mediaRepo.softDelete(s, was, deps.clock.now());
-    await postsRepo.update(s, postId, { hasVideo: true, format: "reel" });
+    await postsRepo.update(s, postId, { hasVideo: true, format });
     await audit(s, ctx, "post.video_added", `Added a video to “${p.title}”`, { type: "post", id: postId });
     {
       // the post was checked before: the gate runs again with the video's lines (its frame check and each platform's limits)

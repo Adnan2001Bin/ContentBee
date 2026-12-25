@@ -21,6 +21,24 @@ describe("refuseJob", () => {
     expect(refuseJob(publish({ format: "reel", media: [media("image")] }), now)?.code).toBe("media_unsupported");
     expect(refuseJob(publish({ platform: "instagram", format: "carousel", media: Array.from({ length: 11 }, () => media("image")) }), now)?.code).toBe("media_unsupported");
   });
+  it("(LI1) LinkedIn: text, photos and one video; no Reel, no story, not more than 20 photos, no video next to photos", () => {
+    const li = (o: Partial<Extract<Job["body"], { kind: "publish" }>>) => refuseJob(publish({ platform: "linkedin", ...o }), now)?.code ?? null;
+    expect(li({ format: "text", media: [] })).toBeNull();
+    expect(li({ format: "carousel", media: Array.from({ length: 20 }, () => media("image")) })).toBeNull();
+    expect(li({ format: "video", media: [media("video")] })).toBeNull();
+    expect(li({ format: "reel", media: [media("video")] })).toBe("unsupported_format");
+    expect(li({ format: "story" })).toBe("unsupported_format");
+    expect(li({ format: "carousel", media: [media("image"), media("video")] })).toBe("media_unsupported");
+  });
+  it("(LI1) refuses a kind of read the platform has no driver for", () => {
+    const pace = { maxPages: 2, pauseMs: { min: 0, max: 0 }, dailyPages: 10 };
+    const trends = (platform: "instagram" | "linkedin"): Job => ({ ...base, body: { kind: "readTrends", platform, target: { kind: "hashtag", value: "bread" }, ...pace } });
+    const insights = (platform: "facebook" | "linkedin"): Job => ({ ...base, body: { kind: "readInsights", platform, account, ...pace } });
+    expect(refuseJob(trends("instagram"), now)).toBeNull();
+    expect(refuseJob(insights("facebook"), now)).toBeNull();
+    expect(refuseJob(trends("linkedin"), now)?.code).toBe("internal");
+    expect(refuseJob(insights("linkedin"), now)?.code).toBe("internal");
+  });
   it("allows a check without media", () => expect(refuseJob(publish({ mode: "check", media: [] }), now)).toBeNull());
   it("refuses a metrics URL off the platform", () => {
     const j: Job = { ...base, body: { kind: "readMetrics", platform: "facebook", account, postId: "1", url: "https://www.instagram.com/p/abc/" } };
@@ -39,11 +57,12 @@ describe("URL guards", () => {
   it("the in-page copy of the hosts agrees with the protocol", () => {
     expect(HOSTS).toEqual(PLATFORM_HOSTS);
     expect(AVATAR.map(String)).toEqual(AVATAR_HOSTS.map(String));
-    const urls = ["https://www.facebook.com/a", "https://m.facebook.com/a", "http://facebook.com/", "https://www.instagram.com/p/x/", "https://x.example/", "https://www.facebook.com:1/"];
+    const urls = ["https://www.facebook.com/a", "https://m.facebook.com/a", "http://facebook.com/", "https://www.instagram.com/p/x/", "https://x.example/", "https://www.facebook.com:1/", "https://www.linkedin.com/feed/", "https://de.linkedin.com/in/x", "https://www.linkedin.com.evil.example/"];
     for (const u of urls) {
+      expect(onPlatform(u, "linkedin")).toBe(isPlatformUrl(u, "linkedin"));
       expect(onPlatform(u, "facebook")).toBe(isPlatformUrl(u, "facebook"));
       expect(onPlatform(u, "instagram")).toBe(isPlatformUrl(u, "instagram"));
     }
-    for (const u of ["https://scontent.xx.fbcdn.net/a.jpg", "https://scontent-lhr8-1.cdninstagram.com/a.jpg", "https://evil.example/a.jpg", "http://x.fbcdn.net/a"]) expect(avatarOk(u)).toBe(isAvatarUrl(u));
+    for (const u of ["https://scontent.xx.fbcdn.net/a.jpg", "https://scontent-lhr8-1.cdninstagram.com/a.jpg", "https://evil.example/a.jpg", "http://x.fbcdn.net/a", "https://media.licdn.com/dms/image/v2/a.png", "https://media.licdn.com.evil.example/a.png"]) expect(avatarOk(u)).toBe(isAvatarUrl(u));
   });
 });

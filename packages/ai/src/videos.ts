@@ -24,8 +24,10 @@ import { CARD_DESIGN, stylesFor, hexToRgb, labelColours, LOOKS, lookLabel, lookP
 import { familiesFor, flatItem, LIFESTYLE_SETS, pickPresentation, presentationValid, type Presentation, type PresentationContext, type PresentationPick } from "@contentbee/shared/rules/presentation";
 import { avoidFamilies, contrastFamily, DARK_SET_FAMILIES, FLAT_SETS, pickSet, SCENE_FIT_MIN, stillParams, stillSet, type StillDesign, type StillParams, type StillSet } from "@contentbee/shared/rules/still-design";
 import type { PostImage } from "@contentbee/shared/rules/images";
+import { takesFormat } from "@contentbee/shared/platforms/formats";
 import { registry } from "@contentbee/shared/platforms/registry";
 import type { PlatformId } from "@contentbee/shared/platforms/types";
+import { workspacePlatforms } from "@contentbee/shared/rules/workspace-platforms";
 import { formatMoney } from "@contentbee/shared/rules/format";
 import { cutoutUse, hashSeed, seasonFor, type Box, type LogoPlace } from "@contentbee/shared/rules/images";
 import { storageKeys } from "@contentbee/shared/rules/media";
@@ -177,17 +179,18 @@ type Loaded = {
 export type VideoInfo = { jobId?: string | null; progress?: number; output?: VideoOutput | null; used?: VideoOutput | null; error?: string | null; storyboard?: StoryboardInfo | null; attempt?: number; lastTrack?: string | null; musicBy?: "owner" | "auto"; waiting?: boolean };
 export const infoOf = (row: { info: unknown } | null | undefined): VideoInfo => ((row?.info ?? {}) as VideoInfo) || {};
 
-/** The platforms a post's video is for: its versions that take reels, else every enabled one that does. */
+/** The platforms a post's video is for: its versions that take reels ((LI1) or post one as an ordinary video), else
+ *  the ones every workspace starts with that do. */
 export function videoPlatforms(versions: { platform: string }[]): PlatformId[] {
   const reels = (id: string) => {
     try {
-      return registry.manifest(id as PlatformId).formats.includes("reel") && !!registry.manifest(id as PlatformId).media.video;
+      return takesFormat(registry.manifest(id as PlatformId), "reel") && !!registry.manifest(id as PlatformId).media.video;
     } catch {
       return false;
     }
   };
   const own = versions.map((v) => v.platform).filter(reels) as PlatformId[];
-  return own.length ? own : registry.enabled().filter((m) => reels(m.id)).map((m) => m.id);
+  return own.length ? own : workspacePlatforms([]).filter(reels);
 }
 
 async function load(s: ScopedTx, postId: string): Promise<Loaded> {

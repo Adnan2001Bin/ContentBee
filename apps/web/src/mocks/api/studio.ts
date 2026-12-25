@@ -10,6 +10,7 @@ import { nextStatus, postContentOf } from "@contentbee/shared/rules/posts";
 import { editWords, simplePostAi, type AiFallback } from "@contentbee/shared/rules/captions";
 import type { CapScope } from "@contentbee/shared/rules/ai";
 import { captionsHash, copyItem, gateRunChecks, gateScore, reviewChecks, reviewReasons, scriptCheck, type PostReview, type ReviewItem } from "@contentbee/shared/rules/review";
+import { fitPlatforms, takesFormat } from "@contentbee/shared/platforms/formats";
 import { registry } from "@contentbee/shared/platforms/registry";
 import { formatForMedia } from "@contentbee/shared/rules/own-video";
 import type { PlatformId } from "@contentbee/shared/platforms/types";
@@ -17,7 +18,7 @@ import { studioControls } from "../controls";
 import { addAudit, getDb, nowWall, me } from "../state";
 import type { ContentItem, Giveaway, PostVersion, ProductImage, VideoProject, VideoTextStyle, WallTime } from "@contentbee/shared/types";
 import { ApiError, authWrite, read, write } from "./core";
-import { bestGrid, ideaPost, simpleFacts } from "./planning";
+import { bestGrid, ideaPost, simpleFacts, workIds } from "./planning";
 import { isOutOfStock } from "@contentbee/shared/rules/brand-kit";
 import { GIVEAWAY_MISSING, giveawayProblem, needsGiveawayDetails } from "@contentbee/shared/rules/facts";
 
@@ -332,9 +333,12 @@ export const studioVideoApi = {
       const p = findPost(postId);
       if (LOCKED.includes(p.status)) throw new ApiError("This post is already out, so it can't be changed.", "conflict");
       p.hasVideo = true;
-      p.format = "reel";
-      p.platforms = p.platforms.filter((id) => registry.manifest(id).formats.includes("reel"));
-      if (!p.platforms.length) p.platforms = registry.enabled().filter((m) => m.formats.includes("reel")).map((m) => m.id);
+      // (LI1) a platform without Reels posts it as an ordinary video; a post only for those is a video post
+      const reels = (id: PlatformId) => takesFormat(registry.manifest(id), "reel");
+      const on = p.platforms.filter(reels);
+      const fit = fitPlatforms("reel", on.length ? on : workIds().filter(reels), (id) => registry.manifest(id));
+      p.format = fit.format;
+      p.platforms = fit.platforms;
       addAudit(me().name, "web", `Added a video to “${p.title}”`);
       return p;
     }),

@@ -2,13 +2,14 @@ import { describe, expect, it } from "vitest";
 import { registry } from "../registry";
 
 describe("platform registry", () => {
-  it("lists the enabled platforms of the first release", () => {
-    expect(registry.enabled().map((p) => p.id)).toEqual(["facebook", "instagram"]);
+  it("lists the enabled platforms: the first release's two, and LinkedIn (LI1), which a business joins itself", () => {
+    expect(registry.enabled().map((p) => p.id)).toEqual(["facebook", "instagram", "linkedin"]);
+    expect(registry.enabled().filter((p) => p.optIn).map((p) => p.id)).toEqual(["linkedin"]);
   });
 
   it("lists the coming-soon platforms in display order", () => {
     const soon = registry.comingSoon();
-    expect(soon.map((p) => p.id)).toEqual(["tiktok", "youtube", "linkedin", "threads", "pinterest", "x"]);
+    expect(soon.map((p) => p.id)).toEqual(["tiktok", "youtube", "threads", "pinterest", "x"]);
     expect(soon.every((p) => p.status === "coming_soon")).toBe(true);
   });
 
@@ -18,7 +19,7 @@ describe("platform registry", () => {
   });
 
   it("lets a workspace feature switch hide a platform", () => {
-    expect(registry.enabled({ switches: { instagram: false } }).map((p) => p.id)).toEqual(["facebook"]);
+    expect(registry.enabled({ switches: { instagram: false } }).map((p) => p.id)).toEqual(["facebook", "linkedin"]);
   });
 
   it("returns manifests and adapters by id, and rejects unknown ids", () => {

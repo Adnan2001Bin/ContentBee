@@ -96,6 +96,10 @@ export type ChatTexts = {
   approverOnly: (role: string) => string;
   pastToday: string;
   inLanguage: (name: string, caption: string) => string;
+  /** (LI1) Above the text of platforms whose text is another one than the one shown (`platforms`: their names). */
+  ownText: (platforms: string) => string;
+  /** (LI1) Under texts that are too long for one Telegram message. */
+  textsCut: string;
   writingCaption: (title: string) => string;
   fullReport: string;
   /** (A6 fix) A model's sentence with one of these (lowercase) is dropped: it promises something code didn't do or
@@ -232,6 +236,8 @@ const EN: ChatTexts = {
   approverOnly: (role) => `As ${role.toLowerCase()} you can approve or reject, but not change posts. Ask an editor or the owner.`,
   pastToday: "That time has already passed today. Pick a later time.",
   inLanguage: (name, caption) => `✏️ Here it is in ${name}:\n“${caption}”`,
+  ownText: (platforms) => `The text for ${platforms}:`,
+  textsCut: "The texts are too long to show here in full. Read them in the app.",
   writingCaption: (title) => `✍️ “${title}” had no caption yet, so the AI is writing it now. It will wait as a draft in ContentBee.`,
   fullReport: "Full report",
   noPromise: ["i'll", "i will", "i’ll", "let me", "send me", "send your", "i'm going to", "i’m going to", "i can look", "i can check", "i can send", "i can tell you about sales", "sales", "orders", "revenue", "profit", "income", "conversions"],

@@ -21,8 +21,9 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Switch } from "@/components/ui/switch";
 import { EmptyState } from "@/components/ui/states";
 import { api } from "@/lib/api";
-import { useAccounts, usePause, usePosts, useResume, useRegionFmt, useWorkspace, useGate } from "@/lib/api/hooks";
+import { useAccounts, usePause, usePosts, useResume, useRegionFmt, useWorkPlatforms, useWorkspace, useGate } from "@/lib/api/hooks";
 import { projectWeek } from "@contentbee/shared/rules/automation";
+import { platformNames } from "@contentbee/shared/rules/registry-text";
 import { addDays, pauseOptions, pauseUntil, type PauseKind, inSentence, weekDates } from "@contentbee/shared/rules/region";
 import type { AutomationRules, PublishMode } from "@contentbee/shared/types";
 import { registry } from "@contentbee/shared/platforms/registry";
@@ -39,7 +40,7 @@ export function AutomationPage() {
   const resume = useResume();
   const [topic, setTopic] = useState("");
   const { block } = useWriteGuard();
-  const enabled = registry.enabled();
+  const enabled = useWorkPlatforms();
   const soon = registry.list().filter((m) => m.status !== "enabled");
 
   const save = useMutation({
@@ -145,7 +146,7 @@ export function AutomationPage() {
         </Card>
 
         <div className="flex flex-wrap items-end justify-between gap-2">
-          <div><h2 className="text-[19px] font-semibold">Autopilot rules</h2><p className="text-sm text-muted-foreground">{autoPl.length ? <>Used for {autoPl.map((p) => p.name).join(" and ")}.</> : "Not used: no platform is on Autopilot."}</p></div>
+          <div><h2 className="text-[19px] font-semibold">Autopilot rules</h2><p className="text-sm text-muted-foreground">{autoPl.length ? <>Used for {platformNames(autoPl.map((p) => p.id))}.</> : "Not used: no platform is on Autopilot."}</p></div>
           <Button size="sm" variant="quiet" onClick={() => reset.mutate()} loading={reset.isPending}><RotateCcw aria-hidden />Reset to recommended</Button>
         </div>
 

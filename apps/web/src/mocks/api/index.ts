@@ -27,6 +27,7 @@ import { trendsApi } from "./trends";
 import { commentsApi } from "./comments";
 import { mediaApi } from "./media";
 import { clientsExtraApi, membersExtraApi, sessionApi, settingsApi } from "./settings";
+import { browserOnly } from "@contentbee/shared/rules/browser-route";
 import { can, forbiddenText, type Action } from "@contentbee/shared/rules/roles";
 import { planNextWeekAudit } from "@contentbee/shared/rules/auto-plan";
 import { passwordProblem } from "@contentbee/shared/rules/password";
@@ -118,6 +119,8 @@ export const mockApi = {
       write(async () => {
         const m = registry.manifest(platform);
         if (m.status !== "enabled" && m.status !== "beta") throw new ApiError(`${m.name} is coming soon.`, "invalid");
+        // (LI1) no official login here: its accounts are linked from the ContentBee extension's list
+        if (browserOnly(m)) throw new ApiError(`${m.name} connects through your own browser (Settings → Accounts).`, "invalid");
         return oauthAdapter(platform).connect(getDb().workspace.id);
       }),
     /** Finishes the login: the platform sends back a code; returns the accounts the owner can pick. */
@@ -484,7 +487,7 @@ const NEEDS: Record<string, Action> = {
   "members.invite": "manage", "members.resend": "manage", "members.setRole": "manage", "members.remove": "manage", "members.transferOwnership": "manage",
   "settings.saveWorkspace": "manage", "settings.setCountry": "manage", "settings.exportAll": "manage", "settings.disconnectAll": "manage", "settings.deleteWorkspace": "manage",
   "clients.create": "manage",
-  "browser.setRoute": "manage", "browser.pairCode": "manage", "browser.disconnect": "manage", "browser.pause": "manage", "browser.scan": "manage", "browser.link": "manage",
+  "browser.setRoute": "manage", "browser.pairCode": "manage", "browser.disconnect": "manage", "browser.pause": "manage", "browser.scan": "manage", "browser.link": "manage", "browser.acceptNotice": "manage",
   "trends.save": "manage", "trends.resume": "manage", "trends.suggest": "manage", "trends.check": "edit",
   "comments.approve": "approve", "comments.skip": "approve",
   "accounts.connect": "manage", "accounts.completeConnect": "manage", "accounts.add": "manage", "accounts.disconnect": "manage", "accounts.reconnect": "manage",

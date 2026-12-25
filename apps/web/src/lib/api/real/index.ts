@@ -566,7 +566,8 @@ const browser: Browser = {
   pairCode: () => wcall<{ code: string; expiresAt: string }>("browser.pairCode", { body: {} }),
   disconnect: (id) => wcall<{ id: string }>("browser.disconnect", { params: { id } }),
   pause: (paused) => wcall<BrowserStatus>("browser.pause", { body: { paused } }),
-  scan: () => wcall<{ started: number }>("browser.scan", { body: {} }),
+  scan: (input) => wcall<{ started: number }>("browser.scan", { body: input?.platform ? { platform: input.platform } : {} }),
+  acceptNotice: (input) => wcall<BrowserStatus>("browser.notice", { body: input }),
   link: (input) => wcall<SocialAccount & { back: string[] }>("browser.link", { body: input }),
 };
 

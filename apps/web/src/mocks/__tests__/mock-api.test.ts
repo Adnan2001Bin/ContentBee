@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { ApiError, mockApi as api } from "../api";
 import { DEMO_NOW } from "@contentbee/shared/fixtures";
+import { enabledPlatformNames } from "@contentbee/shared/rules/registry-text";
 import { advanceToNextPublish, expireToken, failNextPublish, resetDemo, useScenario } from "../scenario";
 import { getDb, nowWall } from "../state";
 
@@ -31,7 +32,7 @@ describe("mock API: data", () => {
     const billing = await api.billing.get();
     const text = JSON.stringify(billing.plans) + JSON.stringify(await api.faq.list());
     expect(text).not.toMatch(/\{enabledPlatforms\}|\{comingSoonPlatforms\}/);
-    expect(text).toContain("Facebook and Instagram");
+    expect(text).toContain(enabledPlatformNames());
   });
 
   it("counts posts for the app shell", async () => {

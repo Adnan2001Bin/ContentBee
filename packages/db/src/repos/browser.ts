@@ -4,15 +4,16 @@
    codes are stored. */
 import { and, asc, eq, gt, gte, inArray, isNull, lt, or, sql } from "drizzle-orm";
 import { uuidv7 } from "@contentbee/config";
-import { browserDeviceLinks, browserDevices, browserJobs, browserPairCodes, members, workspaces } from "../schema";
+import { browserDeviceLinks, browserDevices, browserJobs, browserPairCodes, members, socialAccounts, workspaces } from "../schema";
 import type { ScopedTx, SystemTx } from "../scope";
 
 export type DeviceRow = typeof browserDevices.$inferSelect;
 export type DeviceView = Omit<DeviceRow, "tokenHash" | "prevTokenHash">;
 export type JobRow = typeof browserJobs.$inferSelect;
 /** One account a browser can post to, from its last scan. `assetId`: the platform's second id when its tools need one
- *  (Facebook: the Page's Business Suite asset id). */
-export type DeviceAccount = { platform: string; id: string; name: string; handle: string; assetId?: string; avatarUrl?: string };
+ *  (Facebook: the Page's Business Suite asset id). `type` (LI1): a page the person manages or their own profile, on a
+ *  platform that has both. */
+export type DeviceAccount = { platform: string; id: string; name: string; handle: string; type?: "page" | "profile"; assetId?: string; avatarUrl?: string };
 
 const deviceView = {
   id: browserDevices.id,
@@ -201,12 +202,45 @@ export function deviceWorkspaces(s: SystemTx, deviceId: string): Promise<DeviceW
     .orderBy(asc(browserDeviceLinks.createdAt));
 }
 
+/** What a workspace allows a browser: "Pause browser posting", and the notices it accepted (rules/browser-route.ts
+ *  `noticeAccepted` says which platform each one covers). */
+export type BrowserConsent = { paused: boolean; browserAckAt: Date | null; platformNotices: Record<string, { at: string; by: string | null }> };
+
+/** What each of these workspaces allows, read fresh (the gateway never trusts a copy taken when the browser connected: a
+ *  pause, a resume or an accepted notice made anywhere must count at once). */
+export async function consents(s: SystemTx, workspaceIds: string[]): Promise<Map<string, BrowserConsent>> {
+  if (!workspaceIds.length) return new Map();
+  const rows = await s.tx.select({ id: workspaces.id, paused: workspaces.browserPaused, browserAckAt: workspaces.browserAckAt, platformNotices: workspaces.platformNotices }).from(workspaces).where(inArray(workspaces.id, workspaceIds));
+  return new Map(rows.map(({ id, ...c }) => [id, c]));
+}
+
+/** (LI1) The same with the platforms each has an account on: where their browser may look by itself (`scannable`). */
+export async function lookRights(s: SystemTx, workspaceIds: string[]): Promise<(BrowserConsent & { connected: string[] })[]> {
+  const all = await consents(s, workspaceIds);
+  if (!all.size) return [];
+  const rows = await s.tx
+    .selectDistinct({ id: socialAccounts.workspaceId, platform: socialAccounts.platform })
+    .from(socialAccounts)
+    .where(and(inArray(socialAccounts.workspaceId, workspaceIds), isNull(socialAccounts.disconnectedAt)));
+  return [...all].map(([id, c]) => ({ ...c, connected: rows.filter((r) => r.id === id).map((r) => r.platform) }));
+}
+
 export async function setPresence(s: SystemTx, deviceId: string, p: { connected?: boolean; lastSeenAt: Date; connectedAt?: Date; extVersion?: string; browser?: string }): Promise<void> {
   await s.tx.update(browserDevices).set(p).where(eq(browserDevices.id, deviceId));
 }
 
-export async function setDeviceAccounts(s: SystemTx, deviceId: string, accounts: DeviceAccount[], loggedIn: Record<string, boolean>, at: Date): Promise<void> {
-  await s.tx.update(browserDevices).set({ accounts, loggedIn, accountsAt: at }).where(eq(browserDevices.id, deviceId));
+/** Saves what an account scan found. (LI1) `scanned`: the platforms it looked at; what an earlier scan found on the
+ *  others stays. `full`: it looked everywhere the browser may look by itself (then the list counts as fresh and the
+ *  browser isn't asked again soon; a look at one platform doesn't make the rest known). */
+export async function setDeviceAccounts(s: SystemTx, deviceId: string, accounts: DeviceAccount[], loggedIn: Record<string, boolean>, at: Date, o: { scanned: readonly string[]; full: boolean }): Promise<void> {
+  const [cur] = await s.tx.select({ accounts: browserDevices.accounts, loggedIn: browserDevices.loggedIn }).from(browserDevices).where(eq(browserDevices.id, deviceId)).for("update");
+  if (!cur) return;
+  const kept = (cur.accounts as DeviceAccount[]).filter((a) => !o.scanned.includes(a.platform));
+  const keptLogins = Object.fromEntries(Object.entries((cur.loggedIn ?? {}) as Record<string, boolean>).filter(([p]) => !o.scanned.includes(p)));
+  await s.tx
+    .update(browserDevices)
+    .set({ accounts: [...kept, ...accounts], loggedIn: { ...keptLogins, ...loggedIn }, ...(o.full ? { accountsAt: at } : {}) })
+    .where(eq(browserDevices.id, deviceId));
 }
 
 /** A new token: the old hash stays valid for a short grace (the extension saves the new one and says so). */
@@ -226,14 +260,6 @@ export async function revokeDeviceIfUnused(s: SystemTx, deviceId: string, now: D
   if ((live?.n ?? 0) > 0) return false;
   await s.tx.update(browserDevices).set({ revokedAt: now, connected: false }).where(and(eq(browserDevices.id, deviceId), isNull(browserDevices.revokedAt)));
   return true;
-}
-
-/** Which of these workspaces have "Pause browser posting" on, read fresh (the gateway never trusts a copy taken when the
- *  browser connected: a pause or resume made anywhere must count at once). */
-export async function pausedAmong(s: SystemTx, workspaceIds: string[]): Promise<Set<string>> {
-  if (!workspaceIds.length) return new Set();
-  const rows = await s.tx.select({ id: workspaces.id }).from(workspaces).where(and(inArray(workspaces.id, workspaceIds), eq(workspaces.browserPaused, true)));
-  return new Set(rows.map((r) => r.id));
 }
 
 /** Jobs waiting for a browser in these workspaces that this device may take (not for another device), oldest first,

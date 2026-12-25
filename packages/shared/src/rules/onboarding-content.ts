@@ -14,10 +14,12 @@ import { aboutText, audienceText, initialsOf } from "./onboarding";
 import { aiFilledFields, colorName, describe, materialGuess, productType, type ProductAi } from "./product-ai";
 import { plannable, saysTrial, shopWordIn, softwareFacts } from "./facts";
 import { markets } from "../markets/registry";
-import { startingGrid, startingTimeNote } from "../markets/best-times";
+import { startingTimeNote } from "../markets/best-times";
+import { fitPlatforms } from "../platforms/formats";
 import { offSeasonProduct } from "./research";
-import { bestFreeHour } from "./posts";
+import { bestFreeHour, planGrid } from "./posts";
 import { weekWhy } from "./strategy";
+import { workspacePlatforms } from "./workspace-platforms";
 import type { BillingPeriod, BusinessStarter, Captions, LinkKind, OnboardingData, OnboardingDraft, PlanItem, Product, ProductKind, PublishMode, StarterProduct, Workspace } from "../types";
 
 export type Starter = Omit<BusinessStarter, "productIds" | "products"> & {
@@ -169,11 +171,10 @@ export function firstPlanFor(d: OnboardingDraft, k: Starter, today: string, cata
   return now ? all.filter((i) => i.scheduledAt >= now) : all;
 }
 
-/** The platforms the first week posts on: the ones the owner connected, else every enabled one. */
+/** The platforms the first week posts on: the ones the owner connected, else the ones every workspace starts with. */
 export function firstPlanPlatforms(d: Pick<OnboardingDraft, "accounts">): PlatformId[] {
-  const enabled = registry.enabled().map((p) => p.id);
-  const picked = enabled.filter((id) => d.accounts[id]);
-  return picked.length ? picked : enabled;
+  const picked = registry.enabled().map((p) => p.id).filter((id) => d.accounts[id]);
+  return picked.length ? picked : workspacePlatforms([]);
 }
 
 /** The draft's products the first week may show: named, not out of stock; (A5 re-test) out-of-season ones only when
@@ -213,8 +214,8 @@ function weekPlan(d: OnboardingDraft, k: Starter, today: string, catalogue: Plan
   const fromKind = (k.posts ?? planner.ideas).filter(fits);
   const allIdeas = fromKind.length ? fromKind : planner.ideas.filter(fits);
   const ideas = allIdeas.filter((t) => !isProductPillar(ideaPillar(t, planner)));
-  const grid = startingGrid(d.starterId, d.country);
-  const note = startingTimeNote(d.starterId);
+  const grid = planGrid({}, platforms, d.starterId, d.country);
+  const note = startingTimeNote(d.starterId, platforms);
   const seen = new Set<string>();
   let p = 0;
   let idea = 0;
@@ -241,12 +242,7 @@ function weekPlan(d: OnboardingDraft, k: Starter, today: string, catalogue: Plan
     }
     if (seen.has(title.toLowerCase())) return;
     seen.add(title.toLowerCase());
-    let format = PLAN_FORMATS[i % PLAN_FORMATS.length];
-    let on = platforms.filter((id) => registry.manifest(id).formats.includes(format));
-    if (!on.length) {
-      format = "image";
-      on = platforms.filter((id) => registry.manifest(id).formats.includes(format));
-    }
+    const { format, platforms: on } = fitPlatforms(PLAN_FORMATS[i % PLAN_FORMATS.length], platforms, (id) => registry.manifest(id));
     const past = now && day === now.slice(0, 10) ? Array.from({ length: Number(now.slice(11, 13)) + 1 }, (_, h) => h) : [];
     const hour = bestFreeHour(grid, day, past);
     out.push({

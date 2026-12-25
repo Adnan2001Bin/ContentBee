@@ -306,10 +306,11 @@ Contract area `browser` (session + workspace + CSRF as usual; `manage` = owner):
 |---|---|---|---|
 | `browser.status` | GET `/v1/browser` | member | route, setting, default, notice accepted at, paused, kill switch, min version, daily cap, browser platforms, devices (online, last seen, outdated, logged in), candidates found, health per platform, last 10 jobs |
 | `browser.setRoute` | POST `/v1/browser/route` | manage | `{route: "api"\|"browser"\|null, understood?}`; `browser` needs `understood` once (422 otherwise) |
-| `browser.pairCode` | POST `/v1/browser/pair-code` | manage | `{code: "CB-XXXX-XXXX", expiresAt}`; 10 per 10 min per person; needs the notice |
+| `browser.notice` (LI1) | POST `/v1/browser/notice` | manage | `{platform, understood: true}` → `BrowserStatus`; "I understand" on a platform's own notice (422 for a platform without one); from then on the extension may open that platform for this workspace; audited every time |
+| `browser.pairCode` | POST `/v1/browser/pair-code` | manage | `{code: "CB-XXXX-XXXX", expiresAt}`; 10 per 10 min per person; needs the general notice or (LI1) a platform's own one |
 | `browser.disconnect` | DELETE `/v1/browser/devices/:id` | manage | revokes this workspace's link; the last link revokes the device |
 | `browser.pause` | POST `/v1/browser/pause` | manage | `{paused}`; resuming wakes waiting posts |
-| `browser.scan` | POST `/v1/browser/scan` | manage | asks the online browsers for their Pages / accounts; 20 per 10 min |
+| `browser.scan` | POST `/v1/browser/scan` | manage | `{platform?}` (LI1). Without: asks the online browsers for their Pages / accounts everywhere the workspace may look by itself (a platform with its own notice only while an account of it is linked). With: only that platform (its notice accepted, a browser with an extension that knows it, else 422 with `extension: "update"`); 20 per 10 min |
 | `browser.link` | POST `/v1/browser/accounts` | manage | `{platform, externalId}` of a found account → a social account with `link: "browser"` |
 
 The extension's own endpoints (outside the contract and CSRF: no cookies; device token as `Authorization: Bearer`):
@@ -317,6 +318,9 @@ The extension's own endpoints (outside the contract and CSRF: no cookies; device
 `GET /v1/extension/media/:token` (a short-lived media link of a workspace the device serves) and
 `GET /v1/extension/socket` (WebSocket, protocol in `platforms/browser-extension.md` §3).
 `SocialAccount` gains `link` (`oauth` | `browser`) and `avatarUrl`.
+
+**LI1 (2026-12-25)**: `BrowserStatus` gains `notices` (platform → when its own notice was accepted) and `candidates[].accountType` (`page` | `profile`); accounts and logged-in flags of a platform show only after the notice that covers it. `publishing.startConnect` answers 422 for a platform whose only route is the browser. Posts, plans, campaigns, Automation and analytics keep their routes; which platforms they use follows from the workspace's accounts (`accountsRepo.workPlatforms`).
+**Test route** (only in `testing/e2e-server.ts`): `POST /v1/test/comments {postId}` puts three comments on a published post, as if the browser had read them.
 
 ## R1 · Trend reading (2026-12-23)
 - `GET /v1/trends` (member): `TrendStatus` — on, picks, dailyLimit, browser (a ≥ 1.0.18 extension paired), today (pages per platform), lastReadAt, wait (`off` | `no_picks` | `hours` | `open_job` | `publish_soon` | `offline` | `gap` | `limit` | `stopped` | `done`), progress (pages read this week / due), stops (platform, code, at, message), recent reads.

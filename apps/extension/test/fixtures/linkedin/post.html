@@ -1,0 +1,76 @@
+<!doctype html>
+<!-- LOCAL FIXTURE (LI1): the account's OWN post with its numbers, comments, the "who comments" button and reply boxes.
+     Someone who manages the Page comments as themselves until they choose the Page. Replies go to the test. -->
+<html lang="{{LANG}}"><head><meta charset="utf-8"><title>Post | LinkedIn</title></head>
+<body>{{STOP}}
+<header><nav aria-label="Primary Navigation"><a href="/in/jane-doe/"><img alt="Jane Doe" width="24" height="24"><span>Me</span></a></nav></header>
+<main><div id="post" data-urn="{{URN}}"></div></main>
+<aside><button type="button" aria-label="999 reactions">999</button> <span>777 impressions</span></aside>
+<script>
+  window.cfg = {{CFG}};
+  const replies = {{REPLIES}};
+  const comments = {{COMMENTS}};
+  const LOGO = "https://media.licdn.com/dms/image/v2/LOGO700100200/company-logo_100_100/0/1.png";
+  const PIC = { "Bee Bakery": LOGO.replace("100_100", "48_48"), "Jane Doe": "https://media.licdn.com/dms/image/v2/JANEPIC12345/profile-displayphoto-shrink_100_100/0/1.jpg" };
+  let as = cfg.as;
+  if (cfg.actorParam && new URLSearchParams(location.search).get("actorCompanyId") === "700100200") as = "Bee Bakery";
+  const avatar = () => `<img class="as" alt="${cfg.namelessPicture ? "" : "Photo of " + as}" src="${PIC[as]}" width="32" height="32">`;
+  const author = cfg.profilePost ? { name: "Jane Doe", href: "/in/jane-doe/", pic: PIC["Jane Doe"] } : { name: "Bee Bakery", href: "/company/700100200/posts", pic: LOGO };
+  const root = document.getElementById("post");
+  const person = (c) => `<a href="${c.href}"><img alt="View ${c.author}’s graphic link" width="32" height="32"><h3><span>${c.author}</span> <span>• 2nd</span><div>Head of something quite long at a company with a long name</div></h3></a>`;
+  const one = (c, extra = "", cls = "") => `<article class="comments-comment-entity${cls}" data-id="urn:li:comment:(${cfg.urn.replace("urn:li:", "")},${c.id})">${person(c)}<time>2h</time><div><span dir="ltr">${c.text}</span></div><button type="button" aria-label="React Like to ${c.author}’s comment">Like</button> <button type="button" aria-label="4 reactions">4</button> <button type="button" class="reply" aria-label="Reply to ${c.author}’s comment"><span>Reply</span></button>${extra}</article>`;
+  const boxOf = (hint, html) => `<div class="cbox" style="display:flex">${avatar()}<form><div contenteditable="true" role="textbox" aria-label="Text editor for creating comment" data-placeholder="${hint}" style="min-width:300px;min-height:24px"><p>${html}</p></div><span class="send"></span></form></div>`;
+  function render() {
+    root.innerHTML = `
+      <a href="${author.href}"><img alt="View company: ${author.name}" src="${author.pic}" width="48" height="48"><span>${author.name}</span></a>
+      <span dir="ltr">Our rye loaf took nine tries. Here is what changed. 5 comments we heard along the way.</span>
+      ${cfg.numbers}
+      <button type="button" aria-label="React Like">Like</button><button type="button" aria-label="Comment">Comment</button><button type="button">Repost</button>
+      ${cfg.switcher ? `<button type="button" id="switch" aria-label="Open menu for switching identity when interacting with this post">${avatar()}</button>` : ""}
+      ${boxOf("Add a comment…", "<br>")}
+      <div id="comments">${comments.map((c) => one(c, `<div class="replies">${replies.filter((r) => r.to === c.id).map((r) => one({ id: r.id, author: r.as, href: r.as === "Bee Bakery" ? "/company/bee-bakery/" : "/in/jane-doe/", text: r.text }, "", " comments-comment-entity--reply")).join("")}</div>`)).join("")}</div>`;
+    document.getElementById("switch")?.addEventListener("click", choose);
+    for (const b of document.querySelectorAll("#comments > article > .reply")) b.addEventListener("click", () => open(b.closest("article")));
+  }
+  function choose() {
+    const d = document.createElement("div");
+    d.setAttribute("role", "dialog");
+    d.innerHTML = `<h2>Comment, react, and repost as</h2>${cfg.identities.map((n) => `<label><input type="radio" name="who" value="${n}" ${n === as ? "checked" : ""}><span>${n}</span></label>`).join("")}<button type="button" id="save">Save</button>`;
+    document.body.append(d);
+    d.querySelector("#save").addEventListener("click", () => {
+      as = d.querySelector("input:checked").value;
+      d.remove();
+      render();
+    });
+  }
+  function open(article) {
+    article.querySelector(".cbox")?.remove();
+    const c = comments.find((x) => article.dataset.id.includes(x.id));
+    article.insertAdjacentHTML("beforeend", boxOf("Add a reply…", cfg.replyDraft ? "An old answer nobody sent" : `<a class="mention" href="${c.href}">${c.author}</a>${cfg.noSpace ? "" : "&nbsp;"}`));
+    const box = article.querySelector('.cbox [role="textbox"]');
+    const send = article.querySelector(".send");
+    box.addEventListener("input", () => {
+      // like a suggestion taken by mistake
+      if (cfg.swallow && /noon\.$/.test(box.textContent)) box.querySelector("p").textContent = box.textContent.replace("noon.", "#noon ");
+      if (send.innerHTML) return;
+      send.innerHTML = '<button type="button">Reply</button>';
+      send.querySelector("button").addEventListener("click", async () => {
+        if (cfg.stuck) return;
+        const r = await (await fetch("/__reply", { method: "POST", body: JSON.stringify({ to: c.id, as, text: box.textContent.replace(/\u00a0/g, " "), path: location.pathname }) })).json();
+        replies.push(r);
+        setTimeout(render, 200);
+      });
+    });
+    box.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") document.body.dataset.enter = "1";
+    });
+    box.focus();
+  }
+  // the comments are drawn a little after the post
+  render();
+  const all = document.getElementById("comments");
+  const html = all.innerHTML;
+  all.innerHTML = "";
+  setTimeout(render, 400);
+</script>
+</body></html>

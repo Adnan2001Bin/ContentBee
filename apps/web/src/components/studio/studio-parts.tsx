@@ -34,7 +34,7 @@ export function PhonePreview({
   const [more, setMore] = useState(false);
   const text = caption + (hashtags.length ? `\n\n${hashtags.join(" ")}` : "");
   const tall = format !== "feed";
-  const long = text.length > 125;
+  const long = text.length > (m.text.hookChars ?? 125);
   return (
     <figure
       aria-label={`${m.name} ${PREVIEW_LABEL[format].toLowerCase()} preview`}

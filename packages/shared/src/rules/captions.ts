@@ -393,10 +393,12 @@ function calmSimple(p: StandInPost, lang?: string, defaultLanguage?: string, m?:
   return calmer([`${h}${end}`, ...rest].join(" ").trim());
 }
 
-/** Three rule-based options (the simple caption, a calmer one and a livelier one), the first pre-selected. */
-export function simpleOptions(p: StandInPost, region: Region, lang?: string, defaultLanguage?: string, m?: Pick<PlatformManifest, "text"> | null): CaptionSet {
+/** Three rule-based options (the simple caption, a calmer one and a livelier one), the first pre-selected. (LI1) On a
+ *  platform with its own way of writing (the manifest's `writing`) the calmer one leads, and there is no livelier one. */
+export function simpleOptions(p: StandInPost, region: Region, lang?: string, defaultLanguage?: string, m?: Pick<PlatformManifest, "text" | "writing"> | null): CaptionSet {
   const base = simpleCaption(p, lang, defaultLanguage, m);
-  const texts = [base, calmSimple(p, lang, defaultLanguage, m), rewrite(base, "emoji", { price: p.money, region })].map((t) => (p.software && m ? withLink(t, p.software.url, m) : t));
+  const calm = calmSimple(p, lang, defaultLanguage, m);
+  const texts = (m?.writing ? [calm, base] : [base, calm, rewrite(base, "emoji", { price: p.money, region })]).map((t) => (p.software && m ? withLink(t, p.software.url, m) : t));
   const options = [...new Set(texts)].map((text) => ({ text, reason: "Simple version from your product facts." }));
   return { options, best: 0 };
 }
@@ -410,7 +412,7 @@ export const simpleHashtags = (p: StandInPost, brand: string[], m: Pick<Platform
 export function simplePostAi(
   p: StandInPost & { platforms: PlatformId[]; defaultLanguage: string; languages?: string[]; brandHashtags: string[] },
   region: Region,
-  manifest: (id: PlatformId) => Pick<PlatformManifest, "text">,
+  manifest: (id: PlatformId) => Pick<PlatformManifest, "text" | "writing">,
   meta: { at: string; fallback: AiFallback | null; capScope?: CapScope | null; runId?: string | null },
 ): PostAi {
   const langs = [...new Set([p.defaultLanguage, ...(p.languages ?? [])])];

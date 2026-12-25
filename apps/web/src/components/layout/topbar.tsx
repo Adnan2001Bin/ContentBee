@@ -14,7 +14,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Kbd, WorkspaceLogo } from "@/components/ui/misc";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
-import { useClock, useMarkNotificationsRead, useNotifications, usePause, useResume, useStopped, useWorkspace } from "@/lib/api/hooks";
+import { useClock, useMarkNotificationsRead, useNotifications, usePause, useResume, useStopped, useWorkPlatforms, useWorkspace } from "@/lib/api/hooks";
 import { businessKind } from "@contentbee/shared/rules/business-kind";
 import { formatTime, formatTimeZoneName, wallTimeToInstant } from "@contentbee/shared/rules/format";
 import { workspaceLabel } from "@contentbee/shared/rules/initials";
@@ -22,7 +22,6 @@ import { pauseOptions, pauseUntil, type PauseKind } from "@contentbee/shared/rul
 import { STOPPED_LABEL } from "@contentbee/shared/rules/workspace-state";
 import { languages } from "@contentbee/shared/markets/languages";
 import type { Notification } from "@contentbee/shared/types";
-import { registry } from "@contentbee/shared/platforms/registry";
 import { SearchDialog } from "./search-dialog";
 
 /* Top bar (design-system §7): search (Ctrl K), mode chip, Create, notifications, language & region, theme.
@@ -89,8 +88,8 @@ function ModeChip() {
   const stopped = useStopped();
   const { block, fix } = useWriteGuard();
   const [open, setOpen] = useState(false);
+  const enabled = useWorkPlatforms({ switches: ws.data?.features });
   if (!ws.data) return null;
-  const enabled = registry.enabled({ switches: ws.data.features });
   const modes = [...new Set(enabled.map((p) => ws.data.modes[p.id] ?? "approval"))];
   const label = modes.map((m) => (m === "autopilot" ? "Autopilot" : "Approval")).join(" · ");
   const paused = ws.data.pausedUntil != null;

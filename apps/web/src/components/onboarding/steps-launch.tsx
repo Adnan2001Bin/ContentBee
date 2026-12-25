@@ -1,5 +1,6 @@
 "use client";
-/* Onboarding steps 4–7: connect accounts (official login, mock), Telegram, posting mode, first plan. */
+/* Onboarding steps 4–7: connect accounts (official login, mock; (LI1) or through the person's own browser where a
+   platform has no official login), Telegram, posting mode, first plan. */
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { CalendarDays, Check, Copy, Hand, LayoutDashboard, Link2, Play, Rocket, Send, Sparkles } from "lucide-react";
 import { cn } from "cn";
@@ -26,7 +27,10 @@ import type { PlanItem, PublishMode } from "@contentbee/shared/types";
 import { useOb } from "./context";
 import { StepHead } from "./steps-profile";
 import { TrendPicksEditor } from "@/components/account/settings-trends";
+import { browserOnly } from "@contentbee/shared/rules/browser-route";
+import { browserTexts } from "@contentbee/shared/rules/browser-texts";
 import { trendPlatforms, trendTexts, type TrendPicks } from "@contentbee/shared/rules/trends";
+import { workspacePlatforms } from "@contentbee/shared/rules/workspace-platforms";
 
 /* ---------- step 4 · connect ---------- */
 export function StepConnect() {
@@ -39,7 +43,8 @@ export function StepConnect() {
     returnTo: () => "/onboarding?step=4",
     onSaved: (a) => set((cur) => ({ accounts: { ...cur.accounts, [a.platform]: { name: a.name, handle: a.handle, accountType: a.accountType, followers: a.followers, note: a.note } } })),
     doneFooter: (pid, close, open) => {
-      const left = enabled.find((p) => !d.accounts[p.id] && p.id !== pid);
+      // (LI1) an opt-in platform is the owner's own idea: it is offered in the list, never as the next step
+      const left = enabled.find((p) => !p.optIn && !d.accounts[p.id] && p.id !== pid);
       return left ? (
         <>
           <Button variant="ghost" onClick={close}>Done</Button>
@@ -53,7 +58,7 @@ export function StepConnect() {
 
   return (
     <>
-      <StepHead step={4} name="Accounts" title="Connect where you post" lead="Log in on each platform's own page. We never see your password." />
+      <StepHead step={4} name="Accounts" title="Connect where you post" lead="You log in on the platform's own page, or we use the browser where you're already logged in. We never see your password." />
       <div className="grid gap-3 md:grid-cols-2">
         {enabled.map((p) => {
           const a = d.accounts[p.id];
@@ -65,20 +70,21 @@ export function StepConnect() {
                   <div className="type-section-title">{p.name}</div>
                   <div className="type-micro text-muted-foreground">{p.requirements}</div>
                 </div>
-                {a && <Badge tone="ok" dot>Connected</Badge>}
+                {a ? <Badge tone="ok" dot>Connected</Badge> : p.optIn && <Badge>Optional</Badge>}
               </div>
               {a ? (
                 <div className="ob-fill flex items-center gap-2.5 rounded-md border border-line bg-surface p-2.5">
                   <PlatformIcon id={p.id} size="sm" />
                   <div className="min-w-0 flex-1">
                     <div className="truncate text-sm font-semibold">{a.name}</div>
-                    <div className="type-micro truncate text-muted-foreground">{a.note ?? `${p.name} ${p.accountLabel}`} · {new Intl.NumberFormat(undefined, { notation: "compact" }).format(a.followers)} followers</div>
+                    <div className="type-micro truncate text-muted-foreground">{a.note ?? `${p.name} ${p.accountLabel}`}{a.followers > 0 && ` · ${new Intl.NumberFormat(undefined, { notation: "compact" }).format(a.followers)} followers`}</div>
                   </div>
                   <Button variant="quiet" size="sm" onClick={() => flow.open(p.id)}>Change</Button>
                 </div>
               ) : (
                 <>
                   <div className="flex flex-wrap gap-1.5">{p.formats.map((f) => <Badge key={f}>{FORMAT_LABEL[f]}</Badge>)}</div>
+                  {browserOnly(p) && <p className="type-micro text-muted-foreground">{browserTexts().connect.viaBrowser}</p>}
                   <Button className="mt-auto" onClick={() => flow.open(p.id)} loading={flow.pending === p.id}>
                     <Link2 aria-hidden />
                     Connect {p.name}
@@ -255,13 +261,14 @@ export function StepTelegram() {
 /* ---------- step 6 · mode ---------- */
 export function StepMode() {
   const { draft: d, set } = useOb();
-  const enabled = registry.enabled();
+  // (LI1) the platforms this business works with: an opt-in one once it is connected (step 4)
+  const enabled = workspacePlatforms(Object.keys(d.accounts)).map((id) => registry.manifest(id));
   const all = enabled.map((p) => d.modes[p.id] ?? "approval");
   const overall: PublishMode | null = all.every((m) => m === "autopilot") ? "autopilot" : all.every((m) => m === "approval") ? "approval" : null;
   const setAll = (m: PublishMode) => set({ modes: Object.fromEntries(enabled.map((p) => [p.id, m])) });
   // Approval is the recommended starting point; it is shown as chosen, so it is stored as chosen.
   useEffect(() => {
-    set((cur) => (Object.keys(cur.modes).length ? {} : { modes: Object.fromEntries(registry.enabled().map((p) => [p.id, "approval" as PublishMode])) }));
+    set((cur) => (Object.keys(cur.modes).length ? {} : { modes: Object.fromEntries(workspacePlatforms(Object.keys(cur.accounts)).map((id) => [id, "approval" as PublishMode])) }));
   }, [set]);
   const cards = [
     { mode: "approval" as const, icon: <Hand />, badge: <Badge tone="brand">Recommended</Badge>, title: "Approval", lead: "Nothing goes out without your OK.", points: ["Every post comes to you first", "Approve in one tap"] },

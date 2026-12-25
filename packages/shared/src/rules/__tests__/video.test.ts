@@ -199,7 +199,8 @@ describe("music", () => {
 });
 
 describe("platform checks, gate lines, subtitles, labels", () => {
-  const platforms = registry.enabled().filter((m) => m.media.video).map((m) => m.id);
+  // (LI1) the platforms the video engine draws tall videos for (another one may take wide ones too)
+  const platforms = registry.enabled().filter((m) => m.media.video && !m.media.video.ratios.includes("16:9")).map((m) => m.id);
   it("shape, length and size from each platform's manifest", () => {
     expect(videoRatios(platforms)).toEqual(["9:16"]);
     const lim = lengthLimits(platforms);

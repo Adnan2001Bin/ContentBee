@@ -6,6 +6,9 @@ import { STOPPED_TEXT, stoppedOf, type Stopped } from "@contentbee/shared/rules/
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useSyncExternalStore } from "react";
 import type { LiveEvent } from "@contentbee/shared/contract";
+import { registry, type FeatureSwitches } from "@contentbee/shared/platforms/registry";
+import type { PlatformId, PlatformManifest } from "@contentbee/shared/platforms/types";
+import { platformsInUse } from "@contentbee/shared/rules/workspace-platforms";
 import { regionFmt, type RegionFmt } from "@contentbee/shared/rules/region";
 import { can, type Action } from "@contentbee/shared/rules/roles";
 import { viewAs } from "@/lib/view-as";
@@ -29,6 +32,7 @@ export const qk = {
   analytics: ["analytics"] as const,
   campaign: (id: string) => ["campaigns", id] as const,
   announcements: ["system", "announcements"] as const,
+  browser: ["browser"] as const,
 };
 
 export const useClock = () => useQuery({ queryKey: qk.clock, queryFn: api.clock.now });
@@ -58,6 +62,15 @@ export const useMe = () => useQuery({ queryKey: qk.me, queryFn: api.session.me }
 export const useCan = (action: Action) => can(useMe().data?.role, action);
 export const useMembers = () => useQuery({ queryKey: qk.members, queryFn: api.members.list });
 export const useAccounts = () => useQuery({ queryKey: qk.accounts, queryFn: api.accounts.list });
+/** (LI1) The platforms this workspace works with, in display order (rules/workspace-platforms.ts): every standard one, and
+ *  an opt-in one once it has an account there. `seen`: platforms the screen's own data has, so a filter stays for posts
+ *  made before an account was disconnected. `switches`: the workspace's feature switches. While the accounts load, the
+ *  standard ones. Screens that offer a platform to connect (Accounts, onboarding) list `registry.enabled()` instead. */
+export function useWorkPlatforms(o: { seen?: readonly string[]; switches?: FeatureSwitches } = {}): PlatformManifest[] {
+  const { data } = useAccounts();
+  const ids = platformsInUse((data ?? []).map((a) => a.platform), o.seen ?? [], registry.enabled({ switches: o.switches })).join(" ");
+  return useMemo(() => ids.split(" ").filter(Boolean).map((id) => registry.manifest(id as PlatformId)), [ids]);
+}
 export const useProducts = () => useQuery({ queryKey: qk.products, queryFn: api.products.list });
 export const useCampaigns = () => useQuery({ queryKey: qk.campaigns, queryFn: api.campaigns.list });
 export const usePosts = (filter: PostFilter = {}) => useQuery({ queryKey: qk.posts(filter), queryFn: () => api.posts.list(filter) });
@@ -119,7 +132,8 @@ export function useLiveUpdates() {
       "post.updated": ["posts", "jobs"],
       "job.updated": ["jobs", "posts"],
       "account.updated": ["accounts", "posts", "jobs"],
-      "notification.created": ["notifications"],
+      // (LI1) also told when a comment came in or an approved reply went out (or didn't): the open Comments list follows
+      "notification.created": ["notifications", "comments"],
       // AI jobs are followed by the page that started them (useAiJob); usage moves after each one. (A8) A video's
       // render is a job too: the studio's project (its progress, then the video) refreshes with it.
       "ai.progress": ["aiJob", "video"],

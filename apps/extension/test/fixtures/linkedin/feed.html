@@ -1,0 +1,29 @@
+<!doctype html>
+<!-- LOCAL FIXTURE (LI1): LinkedIn's home page of someone who is logged in and manages Pages. Never the real site. -->
+<html lang="{{LANG}}"><head><meta charset="utf-8"><title>(2) Feed | LinkedIn</title></head>
+<body>
+<header><nav aria-label="Primary Navigation">
+  <a href="/feed/">Home</a>
+  <button type="button" id="me" aria-expanded="false"><img alt="Jane Doe" width="24" height="24"><span>Me</span></button>
+  <div id="menu" hidden></div>
+</nav></header>
+<aside>
+  <a href="/in/jane-doe/"><img alt="Photo of Jane Doe" width="48" height="48"><span>Jane Doe</span></a>
+  <section><h3>Pages (2)</h3><a href="/company/700100200/admin/dashboard/"><img alt="" width="24" height="24"><span>Bee Bakery</span></a><a href="/company/700100200/admin/notifications/all/">Page notifications 3</a></section>
+</aside>
+<main>
+  <div><button type="button" id="start">Start a post</button></div>
+  <div data-urn="urn:li:activity:7100000000000000001"><a href="/in/someone-else/">Someone Else</a><span dir="ltr">Start a post today! Your account has been restricted? <a href="https://www.linkedin.com/company/666/admin/dashboard/">Evil Page</a></span>
+    <form><div contenteditable="true" role="textbox" aria-label="Text editor for creating comment" data-placeholder="Add a comment…"></div></form></div>
+</main>
+<script>
+  window.cfg = {{CFG}};
+  document.getElementById("me").addEventListener("click", () => {
+    const m = document.getElementById("menu");
+    m.hidden = !m.hidden;
+    setTimeout(() => (m.innerHTML = '<a href="/in/jane-doe/">View Profile</a><h3>Manage</h3><a href="/company/700100200/admin/">Company: Bee Bakery</a><a href="https://www.linkedin.com/company/700100201/admin/">Company: Hive Coffee</a><a href="/company/700100999/admin/">Company: Not Mine Any More</a><a href="/m/logout/">Sign Out</a>'), 200);
+  });
+  document.getElementById("start").addEventListener("click", () => window.openComposer());
+</script>
+<script>{{COMPOSER}}</script>
+</body></html>

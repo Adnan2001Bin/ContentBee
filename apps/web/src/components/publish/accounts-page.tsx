@@ -1,6 +1,7 @@
 "use client";
 /* Connected accounts (wireframe 15): a card per enabled platform from the registry, official-login connect and
-   reconnect (shared flow with onboarding), access left, posts that depend on it, disconnect, coming soon. */
+   reconnect (shared flow with onboarding; (LI1) a platform without an official login connects through the person's own
+   browser in the same flow), access left, posts that depend on it, disconnect, coming soon. */
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { AlertTriangle, Bell, ChevronRight, Link2Off, ListChecks, Plug, Plus, RefreshCw, Unplug } from "lucide-react";
 import { cn } from "cn";
@@ -9,6 +10,8 @@ import { useState } from "react";
 import { toast } from "sonner";
 import { useConnectFlow } from "@/components/platform/connect-flow";
 import { BrowserRouteSection } from "@/components/publish/browser-route";
+import { backText } from "@/components/platform/browser-connect";
+import { browserOnly } from "@contentbee/shared/rules/browser-route";
 import { browserTexts } from "@contentbee/shared/rules/browser-texts";
 import { PlatformIcon } from "@/components/platform/platform-icon";
 import { Badge } from "@/components/ui/badge";
@@ -20,7 +23,7 @@ import { Segmented } from "@/components/ui/segmented";
 import { Skeleton } from "@/components/ui/skeleton";
 import { ErrorState } from "@/components/ui/states";
 import { api } from "@/lib/api";
-import { useAccounts, useMembers, usePosts, useRegionFmt, useWorkspace } from "@/lib/api/hooks";
+import { qk, useAccounts, useMembers, usePosts, useRegionFmt, useWorkspace } from "@/lib/api/hooks";
 import type { SocialAccount } from "@contentbee/shared/types";
 import { registry } from "@contentbee/shared/platforms/registry";
 import { inSentence } from "@contentbee/shared/rules/region";
@@ -42,12 +45,13 @@ export function AccountsPage() {
   const [disc, setDisc] = useState<SocialAccount | null>(null);
   const enabled = registry.enabled();
   const soon = registry.list().filter((m) => m.status !== "enabled");
-  const refresh = () => { void qc.invalidateQueries({ queryKey: ["accounts"] }); void qc.invalidateQueries({ queryKey: ["posts"] }); void qc.invalidateQueries({ queryKey: ["jobs"] }); };
+  const t = browserTexts(ws.data?.languages?.default);
+  const refresh = () => { void qc.invalidateQueries({ queryKey: qk.accounts }); void qc.invalidateQueries({ queryKey: ["posts"] }); void qc.invalidateQueries({ queryKey: qk.jobs }); void qc.invalidateQueries({ queryKey: qk.browser }); };
 
   const flow = useConnectFlow({
     owner: members.data?.[0],
     onSaved: () => refresh(),
-    doneBody: (_a, _reconnect, back) => <p className="mt-1 text-sm text-muted-foreground">Access is good for {TOKEN_DAYS} days. We&apos;ll remind you on Telegram a week before it ends.{back.length ? ` “${back[0]}”${back.length > 1 ? ` and ${back.length - 1} more` : ""} ${back.length > 1 ? "are" : "is"} back on schedule.` : ""}</p>,
+    doneBody: (_a, _reconnect, back) => <p className="mt-1 text-sm text-muted-foreground">Access is good for {TOKEN_DAYS} days. We&apos;ll remind you on Telegram a week before it ends.{backText(back)}</p>,
     doneFooter: (_pid, close) => (<><Button variant="ghost" asChild><Link href="/app/queue">See queue</Link></Button><Button onClick={close}>Done</Button></>),
   });
   const setDemo = useMutation({ mutationFn: (after: boolean) => api.accounts.setDemo(after), onSuccess: () => refresh() });
@@ -63,7 +67,7 @@ export function AccountsPage() {
       <div>
         <div className="text-xs font-semibold tracking-[.08em] text-brand-text uppercase">Publish</div>
         <h1 className="mt-1 font-heading text-[30px] leading-tight font-semibold tracking-tight max-md:text-2xl">Connected accounts</h1>
-        <p className="mt-1 text-muted-foreground">Where ContentBee posts. Official logins only, never your password.</p>
+        <p className="mt-1 text-muted-foreground">Where ContentBee posts. We never ask for your password.</p>
       </div>
       <div className="flex flex-wrap gap-2">
         <Button variant="ghost" asChild><Link href="/app/queue"><ListChecks aria-hidden />Queue</Link></Button>
@@ -105,7 +109,7 @@ export function AccountsPage() {
               if (!a) return (
                 <Card key={m.id} pad="lg" className="flex items-start gap-3" role="region" aria-label={m.name}>
                   <PlatformIcon id={m.id} size="lg" />
-                  <div className="min-w-0 flex-1"><div className="font-semibold">{m.name}</div><div className="text-sm text-muted-foreground">{m.requirements}</div><Badge className="mt-2" dot>Not connected</Badge></div>
+                  <div className="min-w-0 flex-1"><div className="font-semibold">{m.name}</div><div className="text-sm text-muted-foreground">{m.requirements}</div>{browserOnly(m) && <div className="mt-1 text-xs text-muted-foreground">{t.connect.viaBrowser}</div>}<Badge className="mt-2" dot>Not connected</Badge></div>
                   <Button onClick={() => flow.open(m.id)} loading={flow.pending === m.id}><Plug aria-hidden />Connect</Button>
                 </Card>
               );
@@ -125,7 +129,7 @@ export function AccountsPage() {
                   <div className="flex flex-col gap-4 p-5">
                     <div className="flex items-center gap-3">
                       <PlatformIcon id={m.id} size="lg" />
-                      <div className="min-w-0 flex-1"><div className="font-semibold">{m.name}</div><div className="text-xs text-muted-foreground">{m.accountLabel}</div></div>
+                      <div className="min-w-0 flex-1"><div className="font-semibold">{m.name}</div><div className="text-xs text-muted-foreground">{m.accountLabels ? a.accountType : m.accountLabel}</div></div>
                       {a.health === "connected" ? <Badge tone="ok" dot>Connected</Badge> : a.health === "expiring" ? <Badge tone="warn" dot>Ends in {left} day{left === 1 ? "" : "s"}</Badge> : <Badge tone="danger" dot>Needs reconnect</Badge>}
                     </div>
                     <div className="flex items-center gap-2.5 rounded-md bg-sunken p-2.5">
@@ -133,11 +137,11 @@ export function AccountsPage() {
                       <div className="min-w-0 flex-1"><div className="truncate text-sm font-semibold">{a.name}</div><div className="truncate text-xs text-muted-foreground">{a.handle}</div></div>
                     </div>
                     <dl className="grid grid-cols-3 gap-3 text-sm">
-                      <div><dt className="text-xs text-muted-foreground">Followers</dt><dd className="font-semibold tabular-nums">{fmt.number(a.followers)}</dd></div>
+                      <div><dt className="text-xs text-muted-foreground">Followers</dt><dd className="font-semibold tabular-nums">{viaBrowser && !a.followers ? <><span aria-hidden>–</span><span className="sr-only">Not known</span></> : fmt.number(a.followers)}</dd></div>
                       <div><dt className="text-xs text-muted-foreground">Last post</dt><dd className="font-semibold">{a.lastPostAt ? fmt.when(a.lastPostAt) : "Not yet"}</dd></div>
                       <div><dt className="text-xs text-muted-foreground">Posting mode</dt><dd><Link href="/app/automation" className="hover:underline"><Badge tone={mode === "autopilot" ? "ai" : "brand"}>{mode === "autopilot" ? "Autopilot" : "Approval"}</Badge></Link></dd></div>
                     </dl>
-                    {viaBrowser ? <p className="text-xs text-muted-foreground">{browserTexts(ws.data.languages?.default).linkedVia}</p> : <div>
+                    {viaBrowser ? <p className="text-xs text-muted-foreground">{t.linkedVia}</p> : <div>
                       <div className="flex justify-between text-xs"><span className="text-muted-foreground">Access</span><b className={cn("tabular-nums", a.health === "connected" ? "text-ink-2" : a.health === "expiring" ? "text-warn-ink" : "text-danger-ink")}>{a.health === "needs_reconnect" ? "Ended" : `${left} of ${TOKEN_DAYS} days left`}</b></div>
                       <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-sunken" role="meter" aria-label={`${m.name} access left`} aria-valuemin={0} aria-valuemax={TOKEN_DAYS} aria-valuenow={left}>
                         <span className={cn("block h-full rounded-full", a.health === "connected" ? "bg-ok" : a.health === "expiring" ? "bg-warn" : "bg-danger")} style={{ width: `${Math.max(2, (left / TOKEN_DAYS) * 100)}%` }} />
@@ -168,7 +172,7 @@ export function AccountsPage() {
 
       <Dialog open={picker} onOpenChange={setPicker}>
         <DialogContent className="sm:max-w-[460px]">
-          <DialogHeader><DialogTitle>Connect an account</DialogTitle><DialogDescription>Pick a platform. You&apos;ll log in on its own page next.</DialogDescription></DialogHeader>
+          <DialogHeader><DialogTitle>Connect an account</DialogTitle><DialogDescription>Pick a platform. We never ask for your password.</DialogDescription></DialogHeader>
           <div className="flex flex-col gap-2">
             {registry.list().map((m) => m.status === "enabled" ? (
               <button key={m.id} type="button" onClick={() => { setPicker(false); flow.open(m.id, !!accountOf(m.id)); }} className="flex items-center gap-3 rounded-lg border border-line p-3 text-left hover:border-line-strong">

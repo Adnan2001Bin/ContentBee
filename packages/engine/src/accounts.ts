@@ -6,6 +6,7 @@ import { createHash } from "node:crypto";
 import { accountsRepo, billingRepo, notificationsRepo, systemRepo, withSystem, withWorkspace } from "@contentbee/db";
 import { trialRefusedText } from "@contentbee/shared/rules/billing";
 import { registry } from "@contentbee/shared/platforms/registry";
+import { browserOnly } from "@contentbee/shared/rules/browser-route";
 import type { ConnectedAccount, PlatformId } from "@contentbee/shared/platforms/types";
 import { connectedWithSecret } from "./connected";
 import { accountAad, openJson, pendingAad, seal, sealJson } from "./crypto";
@@ -33,6 +34,8 @@ export type Candidate = Omit<ConnectedAccount, "secret"> & { pendingId: string }
 export async function startConnect(e: Engine, h: Here, platform: PlatformId, memberId: string): Promise<{ redirectUrl: string; state: string }> {
   const m = registry.manifest(platform);
   if (m.status !== "enabled" && m.status !== "beta") throw new EngineError("invalid", `${m.name} is coming soon.`);
+  // (LI1) no official login here: its accounts are linked from the ContentBee extension's list
+  if (browserOnly(m)) throw new EngineError("invalid", `${m.name} connects through your own browser (Settings → Accounts).`);
   const res = await e.adapters.get(platform).connect(h.s.workspaceId);
   await accountsRepo.addState(h.s, { stateHash: hashState(res.state), platform, memberId, expiresAt: new Date(h.now.getTime() + CONNECT_MS) });
   return res;
@@ -123,6 +126,8 @@ export async function disconnectAccount(e: Engine, h: Here, id: string, out: Out
 export async function refreshAccount(e: Engine, h: Here, id: string, out: Outbox) {
   const acc = await accountsRepo.get(h.s, id);
   if (!acc) throw new EngineError("not_found", "That account isn't connected.");
+  // (X1) linked from the person's own browser: there is no access here that could end or be refreshed
+  if (acc.link === "browser") throw new EngineError("invalid", `${nameOf(acc.platform)} is linked through your own browser, so there is nothing to refresh.`);
   const t = await e.adapters
     .get(acc.platform)
     .refresh(await connectedWithSecret(e, h.s, acc, h.now))

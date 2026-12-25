@@ -21,6 +21,7 @@ import { workspaceLabel } from "@contentbee/shared/rules/initials";
 import type { WorkspaceRegion } from "@contentbee/shared/markets/types";
 import { useClock } from "@/lib/api/hooks";
 import { registry } from "@contentbee/shared/platforms/registry";
+import { enabledPlatformNames } from "@contentbee/shared/rules/registry-text";
 import { PageHeader } from "./app-shell";
 import { findNav } from "./nav";
 
@@ -118,7 +119,7 @@ const PREVIEWS: Record<string, Preview> = {
   },
   accounts: {
     title: "Connected accounts",
-    empty: { title: "No accounts connected", body: `Connect ${registry.enabled().map((p) => p.name).join(" or ")} to start posting.` },
+    empty: { title: "No accounts connected", body: `Connect ${enabledPlatformNames("disjunction")} to start posting.` },
     rows: (ctx) =>
       q(["accounts"], api.accounts.list, (as) =>
         as.map((a) => ({

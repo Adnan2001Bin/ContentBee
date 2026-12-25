@@ -1,10 +1,17 @@
 /* (X1) A fake ContentBee extension for tests: pairs over HTTP, keeps the socket like the real one (hello, heartbeat,
    token rotation, one job at a time, dedupe by key) and answers jobs with handlers the test sets. Uses Node's own
    WebSocket (Node ≥ 22), so the web e2e can use it too. Never touches a real platform. */
-import { PROTOCOL_VERSION, parseServer, type Job, type ServerMsg } from "@contentbee/shared/rules/browser-protocol";
+import { PROTOCOL_VERSION, parseServer, type BrowserPlatform, type Job, type ServerMsg } from "@contentbee/shared/rules/browser-protocol";
 
 type Answer = { data: unknown } | { error: { code: string; message: string; stage?: "before_submit" | "after_submit" } };
 export type JobHandler = (job: Job) => Answer | Promise<Answer>;
+
+/** A made-up post link as each platform writes it. */
+const POST_URL: Record<BrowserPlatform, (accountId: string, n: number | string) => string> = {
+  facebook: (id, n) => `https://www.facebook.com/${id}/posts/${n}`,
+  instagram: (_id, n) => `https://www.instagram.com/p/${n}`,
+  linkedin: (_id, n) => `https://www.linkedin.com/feed/update/urn:li:share:${n}/`,
+};
 
 export class FakeExtension {
   token: string | null = null;
@@ -23,16 +30,15 @@ export class FakeExtension {
   constructor(readonly o: { api: string; version?: string; browser?: "chrome" | "brave"; name?: string; heartbeatMs?: number }) {
     this.handlers = {
       ping: () => ({ data: { at: new Date().toISOString() } }),
-      listAccounts: () => ({ data: { accounts: [], loggedIn: { facebook: true, instagram: true } } }),
+      listAccounts: (job) => ({ data: { accounts: [], loggedIn: Object.fromEntries((job.body as Extract<Job["body"], { kind: "listAccounts" }>).platforms.map((p) => [p, true])) } }),
       publish: (job) => {
         const b = job.body as Extract<Job["body"], { kind: "publish" }>;
         if (b.mode === "check") {
           const hit = this.posts.find((p) => p.caption === b.caption && p.platform === b.platform);
-          return { data: hit ? { found: true, url: `https://www.facebook.com/${b.account.id}/posts/${this.posts.indexOf(hit) + 1}` } : { found: false } };
+          return { data: hit ? { found: true, url: POST_URL[b.platform](b.account.id, this.posts.indexOf(hit) + 1) } : { found: false } };
         }
         this.posts.push({ key: job.key, caption: b.caption, platform: b.platform });
-        const host = b.platform === "instagram" ? "https://www.instagram.com/p/" : `https://www.facebook.com/${b.account.id}/posts/`;
-        return { data: { found: true, postId: String(this.posts.length), url: `${host}${this.posts.length}` } };
+        return { data: { found: true, postId: String(this.posts.length), url: POST_URL[b.platform](b.account.id, this.posts.length) } };
       },
       readMetrics: () => ({ data: { views: 120, likes: 9, comments: 2, shares: 1 } }),
       // (R1) a trend read: a few public posts with counts (the server cleans them again)

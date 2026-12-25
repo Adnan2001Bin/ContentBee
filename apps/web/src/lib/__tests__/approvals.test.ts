@@ -3,6 +3,7 @@ import { mockApi as api } from "@/mocks/api";
 import { resetDemo } from "@/mocks/scenario";
 import { getDb } from "@/mocks/state";
 import { inInbox, needsPerson, sendButton, timePassed } from "@/lib/approvals";
+import { registry } from "@contentbee/shared/platforms/registry";
 import { autopilotDecision, projectWeek, topicHit, RECOMMENDED_RULES } from "@contentbee/shared/rules/automation";
 
 /* F9 (testing.md): approving in Telegram changes the app state; bulk approve; Autopilot rules saved. */
@@ -136,6 +137,26 @@ describe("Telegram simulator", () => {
     expect(getDb().posts.find((p) => p.id === "c08")!.captions.en).toBe(before);
     await api.telegram.reply("post it at 9 pm instead");
     expect(getDb().posts.find((p) => p.id === "c08")!.scheduledAt).toBe("2026-04-06T21:00");
+  });
+
+  it("(LI1) a platform's own text is changed as itself, shown in the reply, and put back by Undo", async () => {
+    const own = registry.enabled().find((m) => m.writing)!;
+    const p = getDb().posts.find((x) => x.id === "c08")!;
+    const longer = "Warm rooms make long days longer.\n\nA light tunic lets the air through. It gets softer with every wash.\n\nWhat do you wear to work in summer?";
+    p.platforms = [...p.platforms, own.id];
+    p.versions = { ...p.versions, [own.id]: { captions: { en: longer }, hashtags: [], ratio: "4:5" } };
+    getDb().telegramActive = p.id;
+    const usual = p.captions.en;
+    await api.telegram.reply("make it shorter");
+    const bot = tg().at(-1)!;
+    const now = getDb().posts.find((x) => x.id === "c08")!;
+    expect(now.captions.en).not.toBe(usual);
+    expect(now.versions![own.id]!.captions.en.length).toBeLessThan(longer.length);
+    expect(now.versions![own.id]!.captions.en).toMatch(/^Warm rooms make long days longer\./);
+    expect(bot.text).toContain(`The text for ${own.name}:\n“${now.versions![own.id]!.captions.en}”`);
+    await api.telegram.press(bot.id, btn(bot.id, "undo"));
+    const back = getDb().posts.find((x) => x.id === "c08")!;
+    expect([back.captions.en, back.versions![own.id]!.captions.en]).toEqual([usual, longer]);
   });
 
   it("try-it messages, retry and reset", async () => {

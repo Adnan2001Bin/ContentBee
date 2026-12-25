@@ -18,8 +18,10 @@ import {
   withEvents as sharedWithEvents, type CampaignInput, type IdeaSpec,
 } from "@contentbee/shared/rules/posts";
 import { weekDates } from "@contentbee/shared/rules/region";
+import { planFormats } from "@contentbee/shared/platforms/formats";
 import { registry } from "@contentbee/shared/platforms/registry";
-import type { Format } from "@contentbee/shared/platforms/types";
+import type { Format, PlatformId } from "@contentbee/shared/platforms/types";
+import { workspacePlatforms } from "@contentbee/shared/rules/workspace-platforms";
 import { addAudit, getDb, nextId, nowWall, me } from "../state";
 import type { Campaign, ContentItem, Product, ResearchReport, WallTime } from "@contentbee/shared/types";
 import { ApiError, authWrite, read, write } from "./core";
@@ -39,11 +41,14 @@ const findCampaign = (id: string): Campaign => {
   if (!c) throw new ApiError("That campaign no longer exists.", "not_found");
   return c;
 };
+/** Every platform a campaign may name; a new post or a plan starts with the workspace's own (`workIds`). */
 const enabledIds = () => registry.enabled().map((m) => m.id);
+export const workIds = () => workspacePlatforms(getDb().accounts.map((a) => a.platform));
+const planTakes = (platforms: readonly PlatformId[] | undefined, f: Format) => planFormats((platforms?.length ? platforms : workIds()).map((id) => registry.manifest(id))).includes(f);
 
 /** An AI idea post: the caption is written later (2 days before), so every caption language starts empty. */
 export function ideaPost(p: IdeaSpec): ContentItem {
-  const post: ContentItem = { id: nextId("c"), ...ideaFields(p, getDb().workspace.languages.captions, enabledIds()) };
+  const post: ContentItem = { id: nextId("c"), ...ideaFields(p, getDb().workspace.languages.captions, workIds()) };
   // (BT1) a Reel or video post about a plan or feature gets its own short video, when no other post uses it yet
   if (p.productId && (post.format === "reel" || post.format === "video")) {
     const used = new Set(getDb().posts.flatMap((x) => (x.media ?? []).map((m) => m.id)));
@@ -187,7 +192,7 @@ export const postPlanApi = {
       const first = weekDates(date, db.workspace.region.weekStart)[0];
       const specs = planWeek({ date, weekStart: db.workspace.region.weekStart, now: nowWall(), posts: db.posts, products: db.products, grid: bestGrid(), avoid, business: businessWords(db.workspace) });
       // (A9) one post of the week is a small experiment, labelled as one
-      const exp = pickExperiment(specs, { week: weekNumber(first), grid: bestGrid(), avoid, fmt: { hour: hourText }, dow: mondayIndex, accepts: (p, f) => (p.platforms?.length ? p.platforms : enabledIds()).every((id) => registry.manifest(id).formats.includes(f)) });
+      const exp = pickExperiment(specs, { week: weekNumber(first), grid: bestGrid(), avoid, fmt: { hour: hourText }, dow: mondayIndex, accepts: (p, f) => planTakes(p.platforms, f) });
       if (exp && exp.post.at > nowWall()) specs[exp.index] = exp.post;
       // (R4) the reach playbook: formats by evidence (the demo's insights and platform signals), a carousel for saves
       // where a product has 3+ photos, and every post's choices with their reasons and labels
@@ -197,8 +202,8 @@ export const postPlanApi = {
         insights,
         signals: (db.research.signals ?? []).map((g) => ({ platform: g.platform, title: g.title, posts: g.posts, formats: g.formats, readAt: g.readAt })),
         ownVideos: 0,
-        platforms: enabledIds(),
-        accepts: (ps, f) => (ps.length ? ps : enabledIds()).every((id) => registry.manifest(id).formats.includes(f)),
+        platforms: workIds(),
+        accepts: planTakes,
         photos: Object.fromEntries(db.products.map((p) => [p.id, (p.images ?? []).filter((x) => x.kind !== "video").length])),
         audienceHours,
         timeNote: null,

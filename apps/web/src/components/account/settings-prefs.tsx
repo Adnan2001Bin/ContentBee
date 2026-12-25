@@ -16,14 +16,13 @@ import { NativeSelect } from "@/components/ui/native-select";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Switch } from "@/components/ui/switch";
 import { api } from "@/lib/api";
-import { useAccounts, useProducts, useRegionFmt } from "@/lib/api/hooks";
+import { useAccounts, useProducts, useRegionFmt, useWorkPlatforms } from "@/lib/api/hooks";
 import { useOfferedLanguage } from "@/lib/api/use-system-settings";
 import { formatMoney, formatNumber, formatTime } from "@contentbee/shared/rules/format";
 import { languages } from "@contentbee/shared/markets/languages";
 import { markets } from "@contentbee/shared/markets/registry";
 import type { LanguageCode, WorkspaceRegion } from "@contentbee/shared/markets/types";
 import type { AuditEvent, Member, Workspace } from "@contentbee/shared/types";
-import { registry } from "@contentbee/shared/platforms/registry";
 import { Section, useSaveWorkspace, useSettings } from "./settings-page";
 
 type Prefs = Awaited<ReturnType<typeof api.settings.get>>;
@@ -104,6 +103,7 @@ export function RegionTab({ ws }: { ws: Workspace }) {
   const fmt = useRegionFmt();
   const products = useProducts();
   const accounts = useAccounts();
+  const platforms = useWorkPlatforms();
   const regions = useQuery({ queryKey: ["regions"], queryFn: api.regions.list });
   const r = ws.region;
   const listed = regions.data ?? [];
@@ -172,7 +172,7 @@ export function RegionTab({ ws }: { ws: Workspace }) {
           </Popover>
         </div>
         <div className="grid gap-4 sm:grid-cols-2">
-          {registry.enabled().map((m) => {
+          {platforms.map((m) => {
             const val = ws.languages.perPlatform?.[m.id] ?? "all";
             return (
               <div key={m.id}>

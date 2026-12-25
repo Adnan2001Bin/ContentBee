@@ -16,7 +16,7 @@ test.describe("marketing site", () => {
     await expect(page).toHaveTitle("ContentBee · Your AI marketing team");
     await expect(page.getByRole("heading", { level: 1, name: /Your AI marketing team/ })).toBeVisible();
     for (const name of [
-      "Posts through the official APIs of",
+      "Posts for you on",
       /One loop, every week/,
       /Everything a small shop needs/,
       /Approve between customers/,

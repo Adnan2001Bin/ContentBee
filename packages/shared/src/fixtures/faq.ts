@@ -6,7 +6,7 @@ import type { Faq } from "../types";
 export const faq: Faq[] = [
   {
     q: "Do you need my social media passwords?",
-    a: "No. You connect with each platform’s official login and choose what ContentBee may do. We never see or store your password, and you can disconnect at any time."
+    a: "No. You log in on the platform’s own page, or connect through your own browser where you are already logged in. We never see or store your password, and you can disconnect at any time."
   },
   {
     q: "Will anything be posted without my OK?",

@@ -20,7 +20,7 @@ import { Segmented } from "@/components/ui/segmented";
 import { Skeleton } from "@/components/ui/skeleton";
 import { ErrorState, HexLoader } from "@/components/ui/states";
 import { api } from "@/lib/api";
-import { useAnalytics, useCampaigns, usePosts, useProducts, useRegionFmt, useWorkspace } from "@/lib/api/hooks";
+import { useAnalytics, useCampaigns, usePosts, useProducts, useRegionFmt, useWorkPlatforms, useWorkspace } from "@/lib/api/hooks";
 import { GuardedButton, useWriteGuard } from "@/components/billing/write-guard";
 import { businessKind, productKindOf } from "@contentbee/shared/rules/business-kind";
 import { bestHour, mondayIndex } from "@contentbee/shared/rules/campaign-plan";
@@ -79,7 +79,7 @@ export function CalendarPage() {
   const today = fmt?.today ?? "";
   const at = anchor ?? today;
   const days = useMemo(() => (fmt ? weekDates(at, fmt.region.weekStart) : []), [fmt, at]);
-  const enabled = registry.enabled();
+  const enabled = useWorkPlatforms({ seen: (posts.data ?? []).flatMap((p) => p.platforms) });
   const soon = registry.comingSoon();
   // (A6 fix) One source of truth: the planner's grid (own data, else the starting guess) and its best hour, so the
   // drawer's "best" matches a planned post's reason.

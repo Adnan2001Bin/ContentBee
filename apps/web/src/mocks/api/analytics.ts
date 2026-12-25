@@ -9,6 +9,7 @@ import type { Kpi, Lesson } from "@contentbee/shared/types";
 import { resultsCsv, type Period, type PeriodResults } from "@contentbee/shared/rules/analytics";
 import { kpiDelta, kpiValue } from "@contentbee/shared/rules/kpi";
 import { registry } from "@contentbee/shared/platforms/registry";
+import { platformsInUse } from "@contentbee/shared/rules/workspace-platforms";
 import { ApiError, read, write } from "./core";
 
 export type { Period, PeriodResults } from "@contentbee/shared/rules/analytics";
@@ -140,7 +141,9 @@ export const analyticsExtraApi = {
     }, () => ({ day: 1, published: 0 })),
   /** (B10) The shown period as a CSV file (the server makes the same file on the real API). */
   exportCsv: async (period: Period, only?: PlatformId[]) => {
-    const platforms = registry.enabled().filter((m) => !only?.length || only.includes(m.id)).map((m) => ({ id: m.id, name: m.name }));
+    const db = getDb();
+    const mine = platformsInUse(db.accounts.map((a) => a.platform), db.posts.flatMap((p) => p.platforms));
+    const platforms = mine.filter((id) => !only?.length || only.includes(id)).map((id) => ({ id, name: registry.manifest(id).name }));
     const csv = await read("page", () => resultsCsv(periodResults(period, only), platforms), () => "");
     return { blob: new Blob([`\uFEFF${csv}`], { type: "text/csv;charset=utf-8" }), filename: `contentbee-results-${period}-days-${nowWall().slice(0, 10)}.csv` };
   },

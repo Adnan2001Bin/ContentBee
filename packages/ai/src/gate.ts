@@ -16,6 +16,7 @@ import { usedVideo, type VideoUse } from "@contentbee/shared/rules/video";
 import type { GateCheck } from "@contentbee/shared/rules/quality";
 import { captionsHash, gateRunChecks, reviewChecks, reviewReasons, type PostReview, type ReviewItem } from "@contentbee/shared/rules/review";
 import type { PostAi } from "@contentbee/shared/rules/captions";
+import { ownWriting } from "@contentbee/shared/rules/writing";
 import type { AutomationRules, BillingPeriod, ContentItem, LinkKind, PostStatus, Product, PublishMode, QualityCheck, Workspace } from "@contentbee/shared/types";
 import { codeItems, reviewTexts, type ReviewMemo, type ReviewMemoEntry, type ReviewTarget } from "./agents/reviewer";
 import { visualBacking, type PostFacts } from "./agents/text";
@@ -85,7 +86,7 @@ export function buildReview(items: ReviewItem[], o: { by: "ai" | "rules"; at: Da
     reasons: reviewReasons(items, name),
     tries: o.tries,
     textHash: o.textHash,
-    ...(o.by === "ai" ? { model: o.model ?? "", promptVersion: reviewPromptVersion(!!o.software) } : {}),
+    ...(o.by === "ai" ? { model: o.model ?? "", promptVersion: reviewPromptVersion(!!o.software, ownWriting(items.map((i) => i.platform)).length > 0) } : {}),
     ...(o.by === "rules" ? { unavailable: o.unavailable ?? "off", ...(o.capScope ? { capScope: o.capScope } : {}) } : {}),
   };
 }

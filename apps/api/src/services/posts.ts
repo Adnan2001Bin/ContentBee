@@ -1,7 +1,7 @@
 /* Posts (api.md §2.4–§2.6): the calendar, the studio and approvals. Every status change goes through the shared state
    machine (shared/rules/posts.ts); the quality gate on submit and the Autopilot decision are the same pure functions
    the editor and the automation page use. Times leave and arrive as workspace wall times. */
-import { billingRepo, automationRepo, campaignsRepo, learningRepo, mediaRepo, postsRepo, productsRepo, withWorkspace, workspacesRepo, type ScopedTx } from "@contentbee/db";
+import { accountsRepo, billingRepo, automationRepo, campaignsRepo, learningRepo, mediaRepo, postsRepo, productsRepo, withWorkspace, workspacesRepo, type ScopedTx } from "@contentbee/db";
 import { editSignal, editTeaches, parseRejectReason, type RejectDetail } from "@contentbee/shared/rules/learning";
 import { registry } from "@contentbee/shared/platforms/registry";
 import type { Format, PlatformId } from "@contentbee/shared/platforms/types";
@@ -54,13 +54,15 @@ export async function here(s: ScopedTx, deps: ServiceDeps): Promise<Here> {
 
 export const toInstant = (h: Pick<Here, "tz">, wall: WallTime) => wallTimeToInstant(wall, h.tz);
 export const toWall = (h: Pick<Here, "tz">, d: Date) => instantToWallTime(d, h.tz);
+/** Every platform a post may name (its own choices are checked against these). What a new post or a plan starts with is
+ *  the workspace's own list: `accountsRepo.workPlatforms`. */
 export const enabledIds = () => registry.enabled().map((m) => m.id);
 
 /** The planning grid: the mean of the workspace's best-time grids; (A5 re-test) a platform without its own data yet
  *  uses the starting guess for the business's category and region (markets/best-times.ts). */
 export async function planningGrid(s: ScopedTx): Promise<number[][] | undefined> {
   const w = await workspacesRepo.getCurrent(s);
-  return planGrid(await automationRepo.bestTimes(s), enabledIds(), w?.category ?? "", w?.regionCountry ?? "");
+  return planGrid(await automationRepo.bestTimes(s), await accountsRepo.workPlatforms(s), w?.category ?? "", w?.regionCountry ?? "");
 }
 
 /** Every live post's wall time (what the planner needs to find free hours). */
@@ -271,14 +273,15 @@ export async function create(deps: ServiceDeps, ctx: WorkspaceCtx, input: Studio
     const product = input.productId ? await productOf(s, input.productId) : null;
     const start = studioStart(input, { product: product ?? undefined, workspace: h.ws, now: h.nowWall, posts: await slots(h), grid: await planningGrid(s) });
     if ("problem" in start) throw new HttpError("invalid", start.problem);
+    const platforms = await accountsRepo.workPlatforms(s);
     const row = await postsRepo.create(
       s,
       { title: start.title, productId: start.productId, format: "image", status: "draft", scheduledAt: toInstant(h, start.at), pillar: start.pillar, createdBy: ctx.member.id, idempotencyKey: key ?? null },
-      enabledIds().map((platform) => ({ platform, captions: start.captions, hashtags: [], ratio: "" })),
+      platforms.map((platform) => ({ platform, captions: start.captions, hashtags: [], ratio: "" })),
     );
     // (I1 fix round 1) "Start from a product" with the engine off: the product's own photo, as planning attaches it
     await billingRepo.countPost(s, row.id, h.now);
-    const attached = await attachOwnPhotos(s, { id: row.id, productId: start.productId, format: "image", platforms: enabledIds() });
+    const attached = await attachOwnPhotos(s, { id: row.id, productId: start.productId, format: "image", platforms });
     await audit(s, ctx, "post.created", via === "telegram" ? `Added “${row.title}” from Telegram` : `Started “${row.title}” in the studio`, { type: "post", id: row.id }, via);
     return one(h, attached.length ? await found(s, row.id) : row);
   });
@@ -472,7 +475,7 @@ export async function rewrite(deps: ServiceDeps, ctx: WorkspaceCtx, input: Rewri
     const lang = input.lang && h.ws.languages.captions.includes(input.lang as LanguageCode) ? input.lang : h.ws.languages.default;
     const price = product ? captionPrice(product, h.ws.region, h.ws.category, lang) : null;
     const ruled = (t: string) => rewriteText(t, input.kind, { price, region: h.ws.region, source: input.source });
-    return { h, lang, price, standIn: input.kind === "translate" ? ruled(input.text) : editWords(input.text, h.ws.category, ruled) };
+    return { h, lang, price, platforms: input.platform ? [input.platform] : await accountsRepo.workPlatforms(s), standIn: input.kind === "translate" ? ruled(input.text) : editWords(input.text, h.ws.category, ruled) };
   });
   const simple = (fallback: AiFallback | null, capScope: CapScope | null = null): RewriteResult => ({ text: prep.standIn, fallback, capScope });
   if (!aiOn(deps)) return simple("off");
@@ -480,7 +483,7 @@ export async function rewrite(deps: ServiceDeps, ctx: WorkspaceCtx, input: Rewri
   // Nothing for the AI to do: no price to add (or it is there already), or nothing to translate from.
   if (input.kind === "price" && (!price || findPrices(input.text, h.ws.region).length)) return simple(null);
   if (input.kind === "translate" && (!input.source?.trim() || !input.lang)) return simple(null);
-  const edited = await textEditResult(deps, ctx, { kind: input.kind, text: input.text, source: input.source, lang, productId: input.productId, platforms: input.platform ? [input.platform] : enabledIds() });
+  const edited = await textEditResult(deps, ctx, { kind: input.kind, text: input.text, source: input.source, lang, productId: input.productId, platforms: prep.platforms });
   return edited.text != null ? { text: edited.text, fallback: null, capScope: null } : simple(edited.fallback ?? "failed", edited.capScope);
 }
 

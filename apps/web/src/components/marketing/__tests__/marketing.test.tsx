@@ -56,7 +56,7 @@ describe("registry placeholders in marketing copy", () => {
 describe("marketing components", () => {
   it("the platform strip lists live and coming-soon platforms from the registry", () => {
     render(<PlatformStrip />);
-    const strip = screen.getByRole("region", { name: "Posts through the official APIs of" });
+    const strip = screen.getByRole("region", { name: "Posts for you on" });
     for (const p of registry.enabled()) expect(within(strip).getAllByText(p.name)[0]).toBeInTheDocument();
     for (const p of registry.comingSoon()) expect(within(strip).getAllByText(p.name)[0]).toBeInTheDocument();
     expect(within(strip).getAllByText("Live").length).toBeGreaterThanOrEqual(registry.enabled().length);

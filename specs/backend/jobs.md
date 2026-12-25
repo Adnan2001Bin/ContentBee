@@ -131,12 +131,14 @@ Workers publish to Redis channel `ws:<workspaceId>` after every state change; th
 
 ## X1 · Browser route (2026-12-21)
 - The publish job's adapter is chosen per job: the plug-in's server adapter, or the browser adapter when the workspace route is `browser` and the manifest lists it (`checkpoint.route`).
-- The browser adapter writes a `browser_jobs` row (key = the engine's job key), wakes the API gateway (Redis `cb:browser:wake`), and polls the row (pickup 90 s, answer timeout per kind: publish 10 min, readMetrics 3 min, listAccounts 2 min).
+- The browser adapter writes a `browser_jobs` row (key = the engine's job key), wakes the API gateway (Redis `cb:browser:wake`), and polls the row (pickup 90 s, answer timeout per kind: publish 10 min, readMetrics 3 min, listAccounts 4 min).
 - Waiting codes (`browser_offline`, `account_not_in_browser`, `browser_paused`, `browser_off`, `paused`) → `waitRun` every minute without a try; after `BROWSER_GRACE_MINUTES` → failed (permanent, the code's sentence). `daily_cap` → waits 30 minutes, never fails.
 - After-submit errors are `unknown`: the next run sends a `check` job (`findExisting`) before any publish. A failed check keeps the mark.
 - A browser connecting (or the workspace resuming / switching to the browser route) wakes the workspace's waiting jobs (`wakeBrowserWaiting`).
 - Metrics: daily windows 24h…7d for browser posts (no 1h, no weekly pull), read outside the write transaction; source `browser`. Account-day pulls skip browser-linked accounts.
 - Housekeeping (gateway loop): expire pending jobs past their pickup, mark devices stale after 2 minutes without a ping, release a device's sent jobs when its socket closes (a sent publish becomes `timeout` after-submit, so it is checked).
+- (LI1) A platform whose manifest has only the browser route (`routes: ["browser"]`) takes the browser adapter whatever the workspace chose, and waits as `browser_off` on a server without the route. Before a job is handed out the gateway checks it once more: the browser's extension knows the platform (`PLATFORM_MIN_VERSION`), and the workspace accepted the notice that covers it; until then the job waits (`account_not_in_browser`) and nothing is opened.
+- (LI1) `listAccounts` names its platforms (at most 3 looks of one kind per browser and minute; one still running is reused) and stores only what was asked for.
 
 ## R3 · Trend check (2026-12-23)
 - AI job `trend.check` on the `ai` queue (idempotency key `trend.check:<workspace>:window:<window>:<input hash>`); with the AI off the same code runs inline as a finished job.
@@ -147,6 +149,7 @@ Workers publish to Redis channel `ws:<workspaceId>` after every state change; th
 - Browser jobs (gateway, not BullMQ): read-only `readComments` (key `comments:<platform>:<minute>`) planned by `trendTick` after trend and insights reads (one read job of any kind per workspace at a time, same gap, hours, publish-first, page budget and stops; extension ≥ 1.0.23); its answer is stored by `trendAnswer` → `storeComments` (once per platform + post + comment id; the account's own and already-answered comments left out; older than 30 days pruned), then the gateway's `onComments` hook starts `comment.reply` suggestions.
 - AI job `comment.reply` on the `ai` queue (one per batch of new comments, fast model, metered); with the AI off or capped code's suggestions run inline. Each comment → in-app `comment_new` + the Telegram card.
 - `postReply` browser jobs only from a person's Approve (`queueReply`): key `reply:<commentId>:p<n>`; a failure after the button or a timeout → a `check` job `reply:<commentId>:c<n>` before any second try; at most 2 typed tries; waits up to 24 h for a ≥ 1.0.23 browser; never from Autopilot or a sweep.
+- Live: a new comment and a reply's outcome each send `notification.created`; (LI1) an open Approvals → Comments list refreshes with it.
 - The hourly maintenance tick also runs `rhythmSweep` (the posting-rhythm warning, at most once per workspace per 7 days, audit `playbook.rhythm`) and `systemRepo.pruneComments` (comments older than 30 days in every workspace).
 ## I1 · Own images (2026-12-24)
 - With `IMAGE_ENGINE_ENABLED` off (default) no image job is queued (no first image after "Write it", no New image, no re-render, no cut-out) and the publish job sends the owner's stored photos as they are (`createMediaLinks(…, { asUploaded: true })`: no `platformVariant`, no smaller copy on retry; a text-format post sends no file).

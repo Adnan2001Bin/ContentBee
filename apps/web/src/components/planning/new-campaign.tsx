@@ -18,7 +18,7 @@ import { NativeSelect } from "@/components/ui/native-select";
 import { Sheet, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { HexLoader } from "@/components/ui/states";
 import { api, type CampaignInput } from "@/lib/api";
-import { qk, useProducts, useRegionFmt, useWorkspace } from "@/lib/api/hooks";
+import { qk, useAccounts, useProducts, useRegionFmt, useWorkPlatforms, useWorkspace } from "@/lib/api/hooks";
 import { kindOf } from "@/lib/kind";
 import type { CampaignType, ProposedPost } from "@contentbee/shared/rules/campaign-plan";
 import { productArt } from "@/lib/product-art";
@@ -48,12 +48,14 @@ const PLAN_STEPS = ["Choosing the order", "Picking the best times"];
 export function NewCampaignSheet({ open, type, name, onClose }: { open: boolean; type?: CampaignType; name?: string; onClose: () => void }) {
   const wide = useMediaQuery("(min-width: 761px)");
   const ws = useWorkspace().data;
+  // the platforms picked at the start are the workspace's own: the drawer opens once its accounts are known
+  const accounts = useAccounts();
   // a type from a link or an idea card counts only when this kind of business has it
   const types = kindOf(ws?.category).campaigns.types;
   return (
     <Sheet open={open} onOpenChange={(o) => !o && onClose()}>
       <SheetContent side={wide ? "right" : "bottom"} className="w-full gap-0 p-0 data-[side=right]:w-[min(580px,100vw)] data-[side=right]:sm:max-w-[580px] max-md:max-h-[94dvh]">
-        {open && ws && <Wizard key={ws.category} ws={ws} initialType={type && types.includes(type) ? type : types[0]} initialName={name ?? ""} onClose={onClose} />}
+        {open && ws && (accounts.data || accounts.isError) && <Wizard key={ws.category} ws={ws} initialType={type && types.includes(type) ? type : types[0]} initialName={name ?? ""} onClose={onClose} />}
       </SheetContent>
     </Sheet>
   );
@@ -68,7 +70,7 @@ function Wizard({ ws, initialType, initialName, onClose }: { ws: Workspace; init
   const products = useProducts();
   const qc = useQueryClient();
   const router = useRouter();
-  const enabled = registry.enabled();
+  const enabled = useWorkPlatforms();
   const today = fmt?.today ?? "";
   const [step, setStep] = useState(1);
   const [tried, setTried] = useState(false);

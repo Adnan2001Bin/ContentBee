@@ -218,6 +218,13 @@
       "when": 1798144504596,
       "tag": "0030_admin_business",
       "breakpoints": true
+    },
+    {
+      "idx": 31,
+      "version": "7",
+      "when": 1798202056185,
+      "tag": "0031_platform_notices",
+      "breakpoints": true
     }
   ]
 }

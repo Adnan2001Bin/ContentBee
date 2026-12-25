@@ -28,7 +28,7 @@ import { StepConnect, StepMode, StepPlan, StepTelegram } from "./steps-launch";
 const FOOT_NOTE: Record<number, string> = {
   1: "About 6 minutes in total",
   2: "You can change the voice any time",
-  4: "Official login only",
+  4: "We never ask for your password",
   5: "Optional, but makes approving easy",
   6: "Last step before your plan",
 };

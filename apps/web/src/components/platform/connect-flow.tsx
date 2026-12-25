@@ -3,7 +3,9 @@
    hand-off → log in and allow access on the platform's own page → pick the Page/account → done (or "Nothing was
    connected"). A real platform (B8) means leaving for its login page: the flow notes what it started, the return page
    (/app/oauth/<platform>) brings the answer back here, and the flow continues at the picker. The simulated login (the
-   mock platform: demo, tests, a server without a Meta app) shows its "Allow" step inside the dialog instead. */
+   mock platform: demo, tests, a server without a Meta app) shows its "Allow" step inside the dialog instead.
+   (LI1) A platform that has no official login (its only route is the person's own browser) opens the browser steps
+   instead (browser-connect.tsx): its notice, pair, look, pick. Callers use the same `open`. */
 import { useMutation } from "@tanstack/react-query";
 import { Check, Lock, ShieldOff, X } from "lucide-react";
 import { cn } from "cn";
@@ -17,6 +19,8 @@ import { ErrorState } from "@/components/ui/states";
 import { api, ApiError, type OAuthAccount } from "@/lib/api";
 import { isSimulatedLogin } from "@contentbee/shared/platforms/errors";
 import { registry } from "@contentbee/shared/platforms/registry";
+import { browserOnly } from "@contentbee/shared/rules/browser-route";
+import { BrowserConnect } from "./browser-connect";
 import { savePendingLogin, takeLoginResult } from "./oauth-return";
 import type { PlatformId, PlatformManifest } from "@contentbee/shared/platforms/types";
 
@@ -29,7 +33,7 @@ export function useConnectFlow(opts: {
   owner?: { name: string } | null;
   /** After the account is saved (update caches or drafts here). */
   onSaved?: (a: OAuthAccount) => void;
-  /** Done-step text; `back` = titles of on-hold posts the new login put back on schedule. */
+  /** Done-step text of an official login; `back` = titles of on-hold posts the new login put back on schedule. */
   doneBody?: (a: OAuthAccount, reconnect: boolean, back: string[]) => ReactNode;
   /** Footer for the done step; gets close() and open(next platform). Default: one Done button. */
   doneFooter?: (pid: PlatformId, close: () => void, open: (pid: PlatformId) => void) => ReactNode;
@@ -40,6 +44,7 @@ export function useConnectFlow(opts: {
 }) {
   const { owner, onSaved, doneBody, doneFooter } = opts;
   const [oa, setOa] = useState<Flow | null>(null);
+  const [inBrowser, setInBrowser] = useState<PlatformId | null>(null);
   const timer = useRef<number | undefined>(undefined);
   const latest = useRef(opts);
   useLayoutEffect(() => {
@@ -102,12 +107,17 @@ export function useConnectFlow(opts: {
     // eslint-disable-next-line react-hooks/exhaustive-deps -- runs once on mount
   }, []);
 
-  const open = (pid: PlatformId, reconnect = false) => start.mutate({ pid, reconnect });
-  const close = () => setOa(null);
+  const open = (pid: PlatformId, reconnect = false) => {
+    const browser = browserOnly(registry.manifest(pid));
+    setInBrowser(browser ? pid : null);
+    if (browser) setOa(null);
+    else start.mutate({ pid, reconnect });
+  };
+  const close = () => { setOa(null); setInBrowser(null); };
   const m = oa ? registry.manifest(oa.pid) : null;
   const guideAt = oa ? ({ go: 0, allow: 1, back: 2, denied: 1, pick: 2, done: -1 } as const)[oa.stage] : -1;
 
-  const dialog = (
+  const login = (
     <Dialog open={!!oa} onOpenChange={(o) => !o && close()}>
       <DialogContent className="sm:max-w-[520px]">
         {oa && m && (
@@ -227,7 +237,13 @@ export function useConnectFlow(opts: {
     </Dialog>
   );
 
-  return { open, close, pending: start.isPending ? start.variables?.pid : undefined, current: oa?.pid, dialog };
+  const dialog = (
+    <>
+      {login}
+      {inBrowser && <BrowserConnect key={inBrowser} pid={inBrowser} onClose={close} onSaved={onSaved} doneFooter={doneFooter?.(inBrowser, close, (p) => open(p))} />}
+    </>
+  );
+  return { open, close, pending: start.isPending ? start.variables?.pid : undefined, dialog };
 }
 
 function Perm({ children, no = false }: { children: React.ReactNode; no?: boolean }) {

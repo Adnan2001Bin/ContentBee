@@ -8,6 +8,7 @@ import { mergeNotify } from "@contentbee/shared/rules/notify";
 import { registry } from "@contentbee/shared/platforms/registry";
 import type { PlatformId } from "@contentbee/shared/platforms/types";
 import { simplePostAi, type AiFallback, type CaptionSet, type PostAi } from "@contentbee/shared/rules/captions";
+import { ownWriting } from "@contentbee/shared/rules/writing";
 import { factProblems, GIVEAWAY_MISSING, needsGiveawayDetails, type FactProblem } from "@contentbee/shared/rules/facts";
 import { captionsHash, type PostReview, type ReviewItem } from "@contentbee/shared/rules/review";
 import type { CapScope } from "@contentbee/shared/rules/ai";
@@ -229,7 +230,7 @@ export async function writePost(
     }
     const w = last!.w;
     review = last!.review;
-    ai = { runId: ref.runId, promptVersion: captionPromptVersion({ playbook: !!facts.playbook, software: !!facts.business }), model: w.model, provider: w.provider, at: rt.clock.now().toISOString(), fallback: null, fixes: w.fixes, versions: w.versions };
+    ai = { runId: ref.runId, promptVersion: captionPromptVersion({ playbook: !!facts.playbook, software: !!facts.business, writing: ownWriting(facts.platforms).length > 0 }), model: w.model, provider: w.provider, at: rt.clock.now().toISOString(), fallback: null, fixes: w.fixes, versions: w.versions };
     fixes = w.fixes;
   } catch (e) {
     if (e instanceof AiError && e.kind === "invalid" && !e.retryable && /out of stock/.test(e.message)) throw new PostTextError(e.message);

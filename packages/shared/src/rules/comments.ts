@@ -243,7 +243,7 @@ const en = {
     open_job: "Your browser is reading now.",
     hours: "Waiting for the reading hours.",
     publish_soon: "A post goes out soon: reading waits until it's out.",
-    offline: "Waiting for your browser with the ContentBee extension (version 1.0.23 or later; 1.0.24 or later to send approved replies) to be open.",
+    offline: "Waiting for your browser with an up-to-date ContentBee extension to be open.",
     gap: "Next look soon (a pause between reads, like a person).",
     limit: "Today's page limit is used up: reading goes on tomorrow.",
     stopped: "Stopped after a checkpoint: resume it above.",

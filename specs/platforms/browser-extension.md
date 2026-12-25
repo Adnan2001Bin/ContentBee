@@ -1,4 +1,4 @@
-# Browser route: the ContentBee extension (X1)
+# Browser route: the ContentBee extension (X1; LinkedIn in §12)
 
 Owner decision 2026-12-21 (DECISIONS). Official APIs stay the default route. The browser route lets a customer's own
 Chrome or Brave post for them through the ContentBee extension, where they are already logged in. It is the launch
@@ -17,6 +17,14 @@ Code: `apps/extension` (MV3), `packages/shared/src/rules/browser-{protocol,route
   `PUBLISH_ROUTE_DEFAULT`). The engine picks the browser adapter for a job when the workspace route is `browser` and the
   plug-in supports it (`platformRoute`); the route is stored in the job's checkpoint so metrics follow the same route.
 - Choosing `browser` needs the one-time risk notice ("I understand" checkbox; `browser_ack_at/by`, audited).
+- **(LI1) Two kinds of notice, one rule** (`noticeAccepted` in `rules/browser-route.ts`): the *general* notice above
+  covers every platform without one of its own; a platform whose manifest has `browser.notice` (LinkedIn) has its *own*
+  notice, kept per platform with who and when (`workspaces.platform_notices`, migration 0031). One never stands for the
+  other. Until the notice that covers a platform is accepted, the extension doesn't open it, no account of it is listed
+  or can be linked, and no job for it is handed out (checked again at every hand-out). Workspaces that paired a browser
+  before LI1 all accepted the general notice, so nothing changed for them.
+- **(LI1) A platform whose only route is the browser** goes this way whatever the workspace setting says, and the
+  Accounts card says so ("Posts for LinkedIn always go out from your own browser.").
 - Kill switch: `BROWSER_ROUTE_ENABLED=false` (env) stops every browser post and metrics read; the workspace's
   "Pause browser posting" does the same for one workspace. Posts wait, then fail with a clear message after the grace.
 
@@ -39,6 +47,9 @@ outside localhost: production extension builds refuse http and localhost origins
   `error {jobId, code, message ≤ 300, stage before_submit|after_submit}`, `rotated`. Strict objects: unknown fields fail.
 - Server → client: `welcome {deviceId, workspaces, heartbeatMs, dailyCap, paused}`, `update_required {min}` (+ close
   4426; minimum `EXTENSION_MIN_VERSION`), `rotate`, `job`, `cancel`, `pong`, `revoked` (close 4401).
+- **(LI1)** `PLATFORM_MIN_VERSION`: the first extension version that knows a platform added later (LinkedIn 1.0.25). An
+  older extension refuses any message that names such a platform, so the gateway never sends it one, not even inside an
+  account look. Deploy the server before a new extension.
 - Jobs: only `publish` (mode `post` | `check`), `readMetrics`, `listAccounts`, `ping` (and, from R1–R4, the read-only
   `readTrends`, `readInsights`, `readComments` and the approved-only `postReply` (mode `post` | `check`), §9–§11). Media are tokens for
   `GET /v1/extension/media/:token` (device Bearer + a short-lived signed media link of a workspace the device serves);
@@ -101,7 +112,7 @@ outside localhost: production extension builds refuse http and localhost origins
   older extension) → the post stops with `account_not_found`, "Look for your Pages again"; a new scan fixes it. Health per platform: ok, noBrowser, notFound, paused, off, loggedOut, noAccount.
 
 ## 5. Audit
-Every action has an audit line: notice accepted, route changed, code shown, browser connected (name, browser,
+Every action has an audit line: notice accepted (also a platform's own one, every time), route changed, code shown, browser connected (name, browser,
 version), disconnected, paused / resumed, scan, account linked, and one line per extension answer
 ("Browser “Chrome on Desk” posted on Facebook: <url>", "… stopped on Facebook (publish): ui_changed, after pressing Post").
 Never captions or page content.
@@ -116,8 +127,8 @@ guessed), English platform UI only (`unsupported_language` otherwise). Details: 
   `build:dev` (localhost:4000), `zip` → `dist/contentbee-extension-<version>.zip` (tester zip, folder contents at the
   root) and `dist/contentbee-extension-<version>-store.zip` (Chrome Web Store package, no `key`, no source maps).
   `dist/` is git-ignored. The version shows in the popup.
-- Permissions: `storage`, `alarms`, `scripting`, `debugger` (debugger mode, below); hosts `https://*.facebook.com/*` (www and business), `https://*.instagram.com/*` and the
-  API origin. Jobs may only point at `PLATFORM_HOSTS` (Facebook: www, bare, m, business, web). Justifications and the store listing: `apps/extension/STORE.md`; privacy policy text:
+- Permissions: `storage`, `alarms`, `scripting`, `debugger` (debugger mode, below); hosts `https://*.facebook.com/*` (www and business), `https://*.instagram.com/*`, `https://*.linkedin.com/*` (LI1) and the
+  API origin. Jobs may only point at `PLATFORM_HOSTS` (Facebook: www, bare, m, business, web; LinkedIn: www and bare). Justifications and the store listing: `apps/extension/STORE.md`; privacy policy text:
   `apps/extension/PRIVACY.md` and the public page `/privacy/extension` (texts in `browser-texts.ts`).
 
 ### Formats the drivers support (first release)
@@ -125,6 +136,7 @@ guessed), English platform UI only (`unsupported_language` otherwise). Details: 
 |---|---|---|
 | Facebook Page | text, image, carousel (several photos), video, reel | Through the Meta Business Suite composer (below). Video and Reel are a video post there (no separate Reels flow). |
 | Instagram | image, carousel, reel | No link after Share: the driver reads it from the profile (up to 4 recent posts, by caption). |
+| LinkedIn (1.0.25) | text, image, carousel (several photos), video | As the linked Company Page or the person's own profile (§12). A Reel is posted as an ordinary video. |
 Stories are not supported. Anything else answers `unsupported_format` before any page is opened.
 
 ### Facebook: Meta Business Suite composer (owner decision 2026-12-21)
@@ -331,7 +343,7 @@ Read only, in the customer's own logged-in browser, at trend reading's human pac
 Owner decision 2026-12-22 (Research 2): reads extend to **comments on the workspace's own posts**; the only new write
 is a **reply a person approved**. Needs extension **1.0.23** (`COMMENTS_MIN_VERSION`); an older extension gets neither
 job. Own switch: Settings → Trend reading → "Comment helper" (`trend_settings.comments_on`, default off, managers,
-audited `comments.on/off`). Which platforms: those whose manifest has `browser.comments: true` (Facebook, Instagram).
+audited `comments.on/off`). Which platforms: those whose manifest has `browser.comments: true` (Facebook, Instagram; LinkedIn from extension 1.0.25, §12).
 
 - **Read job**: `readComments { platform, account, posts: [{postId, url}] (≤ 3, newest first), maxPages, pauseMs, dailyPages, day?, resumedAt? }`:
   the workspace's own posts on that platform published in the last 7 days (their stored links), each platform about
@@ -372,3 +384,89 @@ audited `comments.on/off`). Which platforms: those whose manifest has `browser.c
 3. Settings → Trend reading → "Comment helper": turn on "Read comments and suggest replies". On the next scheduler tick the background window opens the post and reads its comments (nothing clicked or typed).
 4. Approvals → Comments shows the comment with a suggested reply (or a flag: spam / abuse / needs you); Telegram gets "💬 New comment … Suggested reply: …" with ✅ Approve / ✏️ Edit / Skip; the bell has a "New comment" notice.
 5. Approve (app or Telegram) → a `postReply` job checks the post page, then opens Business Suite → Inbox → Facebook comments for the Page (Instagram: the post page), types the reply in that comment's composer as the Page and checks it shows with the Page's name; the card says "Replied", Telegram "✅ Replied to …", audit "Approved a reply …" and "Replied to … on …".
+
+## 12. LI1 · LinkedIn (built 2026-12-25; live test pending)
+Owner decision 2026-12-25: LinkedIn goes through the browser extension, not LinkedIn's API. It needs extension **1.0.25**
+(`PLATFORM_MIN_VERSION`); an older one keeps working for Facebook and Instagram and is told to update when someone
+connects LinkedIn. Everything of §1–§5 and §11 applies (waiting, reminders, missed posts, daily cap, dedupe, "It's there" /
+"Post again", approved replies). LinkedIn has **no** trend and no insights reads.
+
+### The rule, told plainly
+LinkedIn's User Agreement and help page ("Prohibited software and extensions",
+https://www.linkedin.com/help/linkedin/answer/a1341387) forbid tools and browser extensions that automate activity, and
+LinkedIn can restrict or close an account that uses one. The owner accepted that risk for the product; the customer decides
+for their own account. So the first step of connecting LinkedIn, everywhere, is its own notice (`browserTexts().notice`,
+names from the registry): what ContentBee does in the browser and never does (no password, cookies or private messages),
+that LinkedIn's rules don't allow it and what LinkedIn can do, how the risk is kept low and that it can't be removed, that
+it's a choice, a link to LinkedIn's own rule, a checkbox, **Continue** / **Not now**. "Not now" closes it and nothing was
+opened. It is shown for every new connection, not when the account of a connected platform is changed.
+
+### Connecting (Accounts, setup step 4; `components/platform/browser-connect.tsx`)
+notice → a paired browser that is online and new enough (a pairing code, "Open your browser" or "Update the extension" when
+not; the step goes on by itself) → "Find my accounts" (`POST /v1/browser/scan {platform}`) → pick one: a **Company Page** the
+person administers or their **own profile** → "Post here". Reasons for an empty look have their own sentences (logged out, a
+security check, LinkedIn in another language, a busy or paused extension, nothing found). `BrowserStatus` gives `notices`
+and `candidates[].accountType`; the linked account's type is "Company Page" or "Personal profile".
+- The look (`linkedin.accounts@1`): the home page with one click on "Me" (links to the Pages' admin views), the person's own
+  profile (`/in/me/`), and at most 5 Page admin views (a Page counts only when its admin view opens). Kept: id, name, handle,
+  picture, kind.
+- Ids: a Page = its number; a profile = `in:<public name>` (a short hash when the name isn't in Latin letters).
+- By itself (when a browser connects, "Find my Pages and accounts") the extension opens LinkedIn only while a LinkedIn
+  account is linked. A look at one platform keeps what is known of the others. At most 3 looks per browser and minute.
+
+### Drivers (`src/drivers/linkedin/`; all selectors in `selectors.ts`, matched by role, label and address, never by a CSS class; **never checked on the real LinkedIn yet**)
+- **`linkedin.publish@1`**: a Page's post is written from its admin view (`/company/<id>/admin/page-posts/published/?share=true`,
+  which posts as the Page), a profile's from the home page. The address asks LinkedIn to open the post window; that isn't
+  documented, so the driver presses "Start a post" (or "Create" → "Start a post") when it doesn't. Checks before the button,
+  each a stop with nothing posted: the window names exactly the linked account (`wrong_account`), it isn't set to a limited
+  group (`limited_audience`; an unknown label goes on with a step in the log), no old draft with a photo (an old draft's text is
+  cleared), every photo and video was taken (`media_unsupported` with LinkedIn's words), the text in the box is the approved
+  text **word for word** (hashtag suggestions can swallow words). Looked at again right before Post. Post is pressed once.
+  After it: LinkedIn's "View post" link gives the id; else the account's newest posts are searched for the text (two lists,
+  two looks); a refusal or no answer is "maybe posted" and goes to the check, never to a second post. The post's link is
+  `https://www.linkedin.com/feed/update/<urn>/`.
+- **`linkedin.metrics@1`**: reactions, comments, reposts and impressions as the post's own page shows them; for impressions one
+  more own page when needed (the Page's list of posts, or the analytics page a profile post links to). LinkedIn shows
+  impressions only to the author, so they may be missing. Views stand in for reach. A deleted post answers `post_gone`.
+- **`linkedin.comments@1`**: the comments the post's page shows (no "Load more"), number, name, words, time; the account's own
+  comments are left out and its reply marks a comment as answered. A reply: LinkedIn comments as the *person* unless the Page
+  is chosen, so the driver opens the post as the Page (`actorCompanyId`), looks at who the page names as the one commenting,
+  and uses LinkedIn's "who comments" button once to choose the Page; when that can't be confirmed nothing is typed
+  (`wrong_account`). Then "Reply" on that comment, that comment's own box (an old draft is cleared), the approved words
+  compared word for word, the box's own button (never Enter, which starts a new line there), and the reply must show **under
+  that comment**. The same words under another comment don't count as this answer.
+- English LinkedIn only (`unsupported_language` otherwise). A login page, a security check or a restriction notice stops
+  everything on LinkedIn (`not_logged_in`, `checkpoint`, `blocked`); what other people wrote in the feed never counts as one.
+
+### Tests
+- `apps/extension/test/linkedin.spec.ts` (26, in `test:drivers`) on fake LinkedIn pages (`test/fixtures/linkedin/`), unit tests
+  beside the drivers; `shared/rules/__tests__/linkedin.test.ts`; `apps/api/src/__tests__/linkedin.int.test.ts` (a fake extension
+  over a real WebSocket); web `components/platform/__tests__`, `components/publish/__tests__`, mock e2e `e2e/linkedin.spec.ts`,
+  real e2e `e2e-real/linkedin.spec.ts` (sign-up to an approved reply; comments come from the e2e server's test route).
+
+### Live test (owner's TEST Company Page only; the supervisor)
+**Only the test Page "SpreadBloom Test" (number 144297881) may get posts. The real Page "SpreadBloom" (number 144296858) and the
+owner's own profile never get a test post: check the number of the linked account before each step that posts.**
+1. `pnpm db:migrate` (0031), then start the API, the worker and the web app with this code (`TREND_FAST=true` reads comments every
+   10 minutes instead of about 4 hours; `EXTENSION_MIN_VERSION` ≤ 1.0.25).
+2. `pnpm --filter @contentbee/extension build:dev`; in Brave open `brave://extensions`, Developer mode, Load unpacked
+   `apps/extension/dist/unpacked` (or Reload when it is loaded already): the popup must say **1.0.25**. Brave asks for access to
+   linkedin.com after an update: allow it.
+3. In that Brave profile be logged in to LinkedIn (language English) as the person who administers the test Page.
+4. In a **Software / app / online service** test workspace: Accounts → LinkedIn → Connect. The notice opens; "Not now" closes it
+   and nothing opens in the browser. Again: tick the box, Continue. Pair the browser if asked → "Find my accounts". A window
+   opens LinkedIn's home page, the own profile and the Pages' admin views, then closes.
+5. The list shows the test Page, the real Page and the profile. Pick **SpreadBloom Test** ("Company Page"). The account card
+   shows its name; open "How ContentBee posts" and check the linked LinkedIn account is the test Page.
+6. Write a post for LinkedIn only with AI: two or three short paragraphs, calm tone, at most 3 hashtags. Approve, "Publish
+   now". Watch the window: the post window names the test Page, text typed once, Post pressed once. The post shows Published
+   with a `linkedin.com/feed/update/…` link that opens the right post on the test Page.
+7. The same with one photo, then two or three photos, then a short MP4 (3 seconds or longer).
+8. Close Brave, schedule a post some minutes ahead: "Waiting for your browser"; open Brave: it goes out once.
+9. Results: the 24-hour read (or run the metrics job by hand): reactions, comments, reposts and impressions as the page shows
+   them, "(from the page)".
+10. Comments: Settings → Trend reading → Comment helper on; write a comment on a test post from another account (or the
+    personal profile). Approvals → Comments shows it with a suggestion. Approve: the reply appears once, under that comment,
+    **as the test Page**, never as the person.
+11. Any `ui_changed`: note the step in the post's job steps, fix `drivers/linkedin/selectors.ts`, rebuild, Reload. Delete the
+    test posts on LinkedIn afterwards.

@@ -10,6 +10,7 @@ import { postVersions } from "@contentbee/db/schema";
 import { eq } from "drizzle-orm";
 import { makePost, makeProduct } from "@contentbee/db/testing";
 import { ContentItemSchema, TelegramLinkCodeSchema } from "@contentbee/shared/contract";
+import { registry } from "@contentbee/shared/platforms/registry";
 import type { InlineButton } from "@contentbee/telegram";
 import { fakeHandlers } from "@contentbee/ai";
 import { resetLinkTries } from "../telegram/handle";
@@ -83,11 +84,11 @@ describe.skipIf(!run)("A6: Telegram with the AI", () => {
   const audits = async (t: Team) => (await withWorkspace(t.hh.db.db, t.ws.id, (s) => auditRepo.list(s))).map((e) => ({ what: (e.detail as { what: string }).what, via: e.via }));
 
   /** A post waiting for approval: the owner and approver get its preview (the post they then look at). */
-  async function reviewPost(t: Team, title = "Linen Shirt in the sun", caption = "Fresh linen for warm days.") {
+  async function reviewPost(t: Team, title = "Linen Shirt in the sun", caption = "Fresh linen for warm days.", own: Record<string, string> = {}) {
     const a = t.as("editor");
     const made = ContentItemSchema.parse((await a.post("/v1/posts", { start: "blank" })).json());
-    const versions = { facebook: { captions: { en: caption }, hashtags: [], ratio: "4:5" }, instagram: { captions: { en: caption }, hashtags: [], ratio: "4:5" } };
-    const body = { title, platforms: ["facebook", "instagram"], versions, scheduledAt: TOMORROW };
+    const versions = Object.fromEntries(Object.entries({ facebook: caption, instagram: caption, ...own }).map(([pf, en]) => [pf, { captions: { en }, hashtags: [], ratio: "4:5" }]));
+    const body = { title, platforms: Object.keys(versions), versions, scheduledAt: TOMORROW };
     expect((await a.put(`/v1/posts/${made.id}`, body)).statusCode).toBe(200);
     const sent = await a.post(`/v1/posts/${made.id}/submit`, body);
     expect(sent.statusCode, sent.body).toBe(200);
@@ -108,6 +109,35 @@ describe.skipIf(!run)("A6: Telegram with the AI", () => {
       expect(tasks).toContain("chat.reply");
       expect(tasks).toContain("post.rewrite");
       expect(await audits(t)).toContainEqual(expect.objectContaining({ what: "Asked ContentBee: “make it shorter”", via: "telegram" }));
+    });
+
+    it("(LI1) a platform with its own way of writing: its own text is edited in that way, the others' as before", async () => {
+      const own = registry.enabled().find((m) => m.writing)!;
+      const t = await team();
+      await link(t, "owner");
+      const usual = "Fresh linen for warm days. Light, breathable and easy to wear all summer long. Made to last.";
+      const longer = "Most of us sit in warm rooms all day.\n\nLinen lets the air through, so a long day stays comfortable. It gets softer with every wash.\n\nWhat do you wear to work in summer?";
+      const p = await reviewPost(t, "Linen Shirt in the sun", usual, { [own.id]: longer });
+      const fake = t.hh.ai!.fake;
+      const seen: { version: string; text: string }[] = [];
+      fake.on("post.rewrite", (req) => {
+        const text = req.input.find((x): x is { untrusted: string; source: string } => "untrusted" in x)?.untrusted ?? "";
+        seen.push({ version: req.promptVersion ?? "", text });
+        return { text: text.startsWith("Most") ? "Warm rooms, long days.\n\nLinen lets the air through." : "Fresh linen for warm days." };
+      });
+      try {
+        await say(t, "owner", "make it shorter");
+        expect(seen.map((s) => s.version).sort()).toEqual(["rewrite-4", "rewrite-7"]);
+        expect(seen.find((s) => s.version === "rewrite-7")!.text).toBe(longer);
+        const after = await post(t, p.id);
+        expect([after.versions!.facebook!.captions.en, after.versions!.instagram!.captions.en, after.versions![own.id]!.captions.en]).toEqual(["Fresh linen for warm days.", "Fresh linen for warm days.", "Warm rooms, long days.\n\nLinen lets the air through."]);
+        expect(lastText(t, "owner")).toContain(`The text for ${own.name}:\n“Warm rooms, long days.\n\nLinen lets the air through.”`);
+        await tap(t, "owner", "↩️ Undo");
+        const back = await post(t, p.id);
+        expect([back.versions!.facebook!.captions.en, back.versions![own.id]!.captions.en]).toEqual([usual, longer]);
+      } finally {
+        fake.on("post.rewrite", fakeHandlers()["post.rewrite"]!);
+      }
     });
 
     it("(A6 @live) an AI edit that returns the same caption never says it changed: the rules step in, or nothing changes", async () => {

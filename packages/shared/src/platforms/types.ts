@@ -25,12 +25,27 @@ export type PlatformManifest = {
   accountTypes: AccountType[];
   /** Plain-words label for the account kind, e.g. "Page" or "Professional account". */
   accountLabel: string;
+  /** (LI1) A label per account type, for a platform where a business may post as more than one kind of account (a
+   *  company page or a person's own profile). Missing = `accountLabel` for all of them. */
+  accountLabels?: Partial<Record<AccountType, string>>;
+  /** (LI1) A platform not every business uses: it joins a workspace's posts, plans, filters and settings only once the
+   *  workspace has an account there (shared/rules/workspace-platforms.ts). Missing = part of every workspace. */
+  optIn?: boolean;
   /** What the owner needs before connecting, in plain words. */
   requirements: string;
   formats: Format[];
   /** (R4) `hookChars`: about how many characters of a caption show before the platform folds it ("… more"): the first
    *  line, the hook, should say what matters within them (the reach playbook's code check). Missing = 90. */
   text: { maxCaption: number; maxHashtags?: number; hashtagsAdvised?: number; linksClickable: boolean; textOnlyPosts: boolean; hookChars?: number };
+  /** (LI1) How to write for this platform when its readers expect something else than a short social caption. The AI
+   *  writer gets it for this platform's captions only (packages/ai prompts/caption.ts). `tone`: in English, for the
+   *  prompt, never naming a business; `chars`: about how long a caption is here (`max` stays under `maxCaption`).
+   *  Missing = the writer's own rules (one to three short sentences). */
+  writing?: { tone: string; chars: { min: number; max: number } };
+  /** (LI1) Starting-guess posting hours of this platform (local hours, best first), used instead of the business
+   *  category's until the workspace has its own numbers (markets/best-times.ts). Which days are working days comes
+   *  from the market pack, never from here. */
+  startingHours?: { workdays: number[]; daysOff: number[] };
   media: {
     /** (A7.5) `safe`: the shares of a TALL image (height/width ≥ 1.6, a story-like post) the app's own bars cover (top,
      *  bottom, each side); words, logos and the product stay inside. Shorter images have no overlay. */
@@ -38,8 +53,9 @@ export type PlatformManifest = {
      *  (anything between the narrowest and the widest listed is taken), `maxMB`, `types` ("jpeg", "png", …);
      *  `minWidth`: narrower photos are scaled up by the platform and may look blurry (a warning); `maxEdge`: the
      *  platform refuses a photo whose long side is longer (missing = no limit; a platform that scales big photos down
-     *  itself sets none). */
-    image?: { ratios: string[]; maxMB: number; types: string[]; minWidth?: number; maxEdge?: number; safe?: { top: number; bottom: number; side: number } };
+     *  itself sets none). (LI1) `crops`: the platform takes a photo of any other shape too and crops it to fit, so an
+     *  odd shape is a warning, never a refusal. */
+    image?: { ratios: string[]; maxMB: number; types: string[]; minWidth?: number; maxEdge?: number; crops?: boolean; safe?: { top: number; bottom: number; side: number } };
     carousel?: { min: number; max: number };
     /** (A8 fix) `safe`: the shares of a tall video the app's own buttons and captions cover (top, bottom, right edge;
      *  (A8 re-test 2) `rightFrom`: how far down, as a share of the height, the right-hand buttons begin);
@@ -67,8 +83,11 @@ export type PlatformManifest = {
    *  (R2) `insights`: the extension can read the account's own insights (reach, followers, when followers are online,
    *  top posts) on this platform. Missing = no.
    *  (R4) `comments`: the extension can read the comments on the account's own posts and type a reply a person
-   *  approved (the comment helper). Missing = no. */
-  browser?: { formats: Format[]; homeUrl: string; trends?: TrendReadKind[]; insights?: boolean; comments?: boolean };
+   *  approved (the comment helper). Missing = no.
+   *  (LI1) `notice`: connecting an account here needs its own risk notice accepted first (browser-texts.ts `notice`):
+   *  before that the extension never opens this platform for the workspace. `rulesUrl`: the platform's own page that
+   *  says what it forbids (linked from the notice). */
+  browser?: { formats: Format[]; homeUrl: string; trends?: TrendReadKind[]; insights?: boolean; comments?: boolean; notice?: boolean; rulesUrl?: string };
 };
 
 /** (R1) A kind of read-only trend page the extension can read for a platform. */

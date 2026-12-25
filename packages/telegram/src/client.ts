@@ -63,8 +63,9 @@ export class TelegramError extends Error {
   }
 }
 
-const CAPTION_MAX = 1024;
-const TEXT_MAX = 4096;
+/** Telegram's own limits: a text message, and the text under a photo or a video. */
+export const TEXT_MAX = 4096;
+export const CAPTION_MAX = 1024;
 const cut = (s: string, max: number) => (s.length <= max ? s : `${s.slice(0, max - 1)}…`);
 
 type Fetch = typeof fetch;

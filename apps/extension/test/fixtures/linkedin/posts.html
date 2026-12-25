@@ -1,0 +1,13 @@
+<!doctype html>
+<!-- LOCAL FIXTURE (LI1): a list of an account's posts (a profile's recent activity, a Page's public posts). -->
+<html lang="en"><head><meta charset="utf-8"><title>Activity | LinkedIn</title></head>
+<body><main id="m"></main>
+<script>
+  const posts = {{POSTS}};
+  setTimeout(() => {
+    document.getElementById("m").innerHTML = posts.length
+      ? posts.map((p) => `<div data-urn="${p.activity}" style="min-height:300px"><a href="/company/700100200/">Bee Bakery</a><span dir="ltr">${p.text.replace(/\n/g, "<br>")}</span></div>`).join("")
+      : "<p>Nothing to see for now</p>";
+  }, 300);
+</script>
+</body></html>

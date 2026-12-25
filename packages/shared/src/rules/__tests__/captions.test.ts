@@ -120,6 +120,19 @@ describe("hashtags, options and stand-ins", () => {
     expect(simplePostAi({ ...p, platforms: ["facebook"], defaultLanguage: "en", brandHashtags: [] }, usd, (id) => registry.manifest(id), { at: "x", fallback: "cap", capScope: "day" }).capScope).toBe("day");
   });
 
+  it("(LI1) a platform with its own way of writing: the calm option first, and no livelier one", () => {
+    const own = registry.enabled().find((m) => m.writing)!;
+    const p = { title: "Tunic", product: { name: "Breezy Cotton Tunic", sizes: "S, M" }, money: "$54", cta: "Shop now" };
+    const set = simpleOptions(p, usd, "en", "en", own);
+    expect(set.best).toBe(0);
+    expect(set.options.map((o) => o.text)).toEqual(["Breezy Cotton Tunic. Sizes S, M. $54. Shop now", "Breezy Cotton Tunic ✨ Sizes S, M. $54. Shop now"]);
+    // the other platforms of the same post keep theirs
+    const ai = simplePostAi({ ...p, platforms: ["facebook", own.id], defaultLanguage: "en", brandHashtags: ["#Shop"] }, usd, (id) => registry.manifest(id), { at: "x", fallback: "off" });
+    expect(ai.versions.facebook!.captions.en.options.map((o) => o.text)).toEqual(simpleOptions(p, usd, "en", "en", registry.manifest("facebook")).options.map((o) => o.text));
+    expect(ai.versions.facebook!.captions.en.options).toHaveLength(3);
+    expect(ai.versions[own.id]!.captions.en.options[0].text).not.toMatch(/\p{Extended_Pictographic}/u);
+  });
+
   it("the cap message names the budget that ran out and when it resets", () => {
     expect(fallbackText("cap", "day")).toMatch(/^Today's AI budget is used up \(it resets tomorrow\), so this is a simple version/);
     expect(fallbackText("cap", "month")).toMatch(/^This month's AI budget is used up \(it resets at the start of next month\)/);

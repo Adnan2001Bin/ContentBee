@@ -1,8 +1,8 @@
 # ContentBee browser extension (X1)
 
 The ContentBee Publisher extension (Chrome and Brave, Manifest V3) posts the posts a customer approved in ContentBee
-(or that Autopilot scheduled) to their Facebook Page and Instagram account **from the customer's own logged-in
-browser**, and reads the public numbers of those posts. ContentBee's server sends it jobs over a WebSocket; the
+(or that Autopilot scheduled) to their Facebook Page, Instagram account and LinkedIn Page or profile (LI1, 1.0.25+)
+**from the customer's own logged-in browser**, and reads the numbers of those posts. ContentBee's server sends it jobs over a WebSocket; the
 protocol is `packages/shared/src/rules/browser-protocol.ts`.
 
 It never reads or sends cookies or passwords, never sends screenshots or whole pages. It sends back only: the post's
@@ -95,7 +95,7 @@ out of the repo. Developer-mode testers load the unpacked folder and need no sig
 - `src/popup.ts` — status, version, pairing, workspaces, accounts, the last 10 jobs, Pause, Disconnect. All strings are
   in `static/_locales/en/messages.json`.
 
-## Fixing a selector when Facebook or Instagram change their page
+## Fixing a selector when a platform changes its page
 
 The drivers stop with `ui_changed` instead of guessing when a page doesn't look as expected (the customer sees the
 error in ContentBee; nothing is posted before the post button).
@@ -108,6 +108,26 @@ error in ContentBee; nothing is posted before the post button).
 The selectors are **unverified against the real sites** until the owner's live check on the TEST Page, except what
 was read live (read-only) on 2026-12-21: the "Pages you manage" cards (no list items; the asset id is in the Messages /
 Promote links) and the Business Suite composer's controls (see `src/drivers/facebook/selectors.ts`).
+
+### LinkedIn (LI1, 1.0.25)
+`src/drivers/linkedin/`: `selectors.ts` (roles, aria-labels, links and button words only, no class names), `urls.ts` (no
+DOM; the planner uses it too), `page.ts` (login, language and block checks, names, post ids), `accounts.ts`,
+`publish.ts`, `metrics.ts`, `comments.ts`. LinkedIn may draw its dialogs inside a shadow root, so the drivers look with
+`deepAll` / `controls`, never a plain `querySelector`, for anything in a dialog.
+- **Who posts:** a Page's posts are written in its admin view (`/company/<id>/admin/page-posts/published/?share=true`,
+  which posts as the Page), a profile's on the home page. The parameter that opens the post window isn't documented:
+  when it doesn't open, the driver presses "Start a post" (or "Create" and then "Start a post").
+- **Before Post:** the window must name exactly the linked account ("Acme" is never "Acme Test"), must not be set to a
+  limited audience, must not hold an old draft with a photo, and must hold the approved text word for word (a hashtag
+  suggestion can swallow a word: lines that end in a hashtag get one space). After it: LinkedIn's "View post" link, else
+  the account's newest posts are looked through (`latest`). LinkedIn's ids carry their time, so an old post with the
+  same words doesn't count.
+- **Results:** the post's page, then (only when it shows no impressions) the Page's own list of posts or the post's
+  analytics page. **Replies:** never with Enter (it starts a new line there), and only when the page names the linked
+  account as the one commenting; the "comment as" menu is used once to choose the Page.
+- **No trend or insights reads** (`canRun` in `src/drivers/plan.ts` refuses them).
+- An extension before 1.0.25 refuses every message that names LinkedIn, so deploy the server first; it only sends
+  LinkedIn work to browsers that know it.
 
 ### Facebook: posting through Meta Business Suite
 Facebook Page posts go through `https://business.facebook.com/latest/composer/?asset_id=<the Page's asset id>`
@@ -131,6 +151,6 @@ pnpm --filter @contentbee/extension typecheck
 ```
 
 The driver tests load the built extension in Chromium (headless, Playwright's `chromium` channel), run a fake
-ContentBee server on port 4891, and answer every `www.facebook.com` / `business.facebook.com` / `www.instagram.com` request from the local
-fixture pages in `test/fixtures/` with `context.route`; any other outside request is aborted. They never reach the real
-sites.
+ContentBee server on port 4891, and answer every `www.facebook.com` / `business.facebook.com` / `www.instagram.com` (`test/drivers.spec.ts`)
+and `www.linkedin.com` (`test/linkedin.spec.ts`) request from the local fixture pages in `test/fixtures/` with
+`context.route`; any other outside request is aborted. They never reach the real sites.

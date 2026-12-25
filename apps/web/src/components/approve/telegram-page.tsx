@@ -21,9 +21,19 @@ import { api } from "@/lib/api";
 import { usePosts, useProducts, useRegionFmt, useWorkspace } from "@/lib/api/hooks";
 import { languages } from "@contentbee/shared/markets/languages";
 import { workspaceLabel } from "@contentbee/shared/rules/initials";
-import type { AuditEvent, TelegramMessage } from "@contentbee/shared/types";
+import { platformNames } from "@contentbee/shared/rules/registry-text";
+import { chatTexts } from "@contentbee/shared/rules/telegram-chat";
+import { otherTexts, versionTexts } from "@contentbee/shared/rules/writing";
+import type { AuditEvent, ContentItem, TelegramMessage } from "@contentbee/shared/types";
 
 const VIA = { telegram: { icon: SendHorizontal, cls: "bg-info-tint text-info-ink", label: "Telegram" }, web: { icon: Monitor, cls: "bg-sunken text-ink-2", label: "the app" }, ai: { icon: Sparkles, cls: "bg-ai-tint text-ai-ink", label: "AI" }, autopilot: { icon: Workflow, cls: "bg-teal-tint text-teal-ink", label: "Autopilot" }, system: { icon: Monitor, cls: "bg-sunken text-ink-2", label: "ContentBee" } };
+
+/** A post's text as its preview says it: the caption, and (LI1) the text of a platform with its own way of writing. */
+function previewText(p: ContentItem | undefined, lang: string | undefined): string {
+  if (!p || !lang) return "";
+  const own = otherTexts(versionTexts(p), lang).map((g) => `${chatTexts(languages.uiLanguages()[0]?.code ?? "").ownText(platformNames(g.platforms))}\n${g.text}`);
+  return [p.captions[lang] ?? "", ...own].filter(Boolean).join("\n\n");
+}
 
 export function TelegramPage() {
   return api.telegram.simulator ? <TelegramSimulator /> : <TelegramReal />;
@@ -125,7 +135,7 @@ function TelegramReal() {
                 <div className="chat" role="log" aria-label="Chat">
                   {msgs.data.map((m) => {
                     const p = post(m.postId);
-                    return <Message key={m.id} m={m} fresh={false} img={p && products.data ? studioArt({ ...p, imageSeed: m.imageSeed ?? p.imageSeed }, products.data) : null} title={p?.title} caption={(def && p?.captions[def]) || ""} time={fmt ? fmt.time(m.at) : ""} disabled onPress={() => toast("Tap the buttons in Telegram.")} />;
+                    return <Message key={m.id} m={m} fresh={false} img={p && products.data ? studioArt({ ...p, imageSeed: m.imageSeed ?? p.imageSeed }, products.data) : null} title={p?.title} caption={previewText(p, def)} time={fmt ? fmt.time(m.at) : ""} disabled onPress={() => toast("Tap the buttons in Telegram.")} />;
                   })}
                 </div>
               )}
@@ -244,7 +254,7 @@ function TelegramSimulator() {
                     {msgs.data.map((m) => {
                       const fresh = !seen.has(m.id);
                       seen.add(m.id);
-                      return <Message key={m.id} m={m} fresh={fresh && msgs.data.length > 0} img={m.postId && products.data && post(m.postId) ? studioArt({ ...post(m.postId)!, imageSeed: m.imageSeed ?? post(m.postId)!.imageSeed }, products.data) : null} title={post(m.postId)?.title} caption={(post(m.postId)?.captions[def ?? "en"]) ?? ""} time={fmt ? fmt.time(m.at) : ""} disabled={busy} onPress={(i) => press.mutate({ id: m.id, i })} />;
+                      return <Message key={m.id} m={m} fresh={fresh && msgs.data.length > 0} img={m.postId && products.data && post(m.postId) ? studioArt({ ...post(m.postId)!, imageSeed: m.imageSeed ?? post(m.postId)!.imageSeed }, products.data) : null} title={post(m.postId)?.title} caption={previewText(post(m.postId), def)} time={fmt ? fmt.time(m.at) : ""} disabled={busy} onPress={(i) => press.mutate({ id: m.id, i })} />;
                     })}
                     {typing && <div className="bubble bot" aria-label="ContentBee is typing"><span className="inline-flex gap-1 py-1" aria-hidden>{[0, 1, 2].map((d) => <i key={d} className="size-1.5 animate-bounce rounded-full bg-muted-foreground" style={{ animationDelay: `${d * 120}ms` }} />)}</span></div>}
                   </div>

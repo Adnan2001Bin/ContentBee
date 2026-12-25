@@ -2,7 +2,7 @@
    A client opened for the first time gets a small, believable workspace built from its business type's starter. */
 import { instantToWallTime } from "@contentbee/shared/rules/format";
 import { addDays } from "@contentbee/shared/rules/region";
-import { registry } from "@contentbee/shared/platforms/registry";
+import { workspacePlatforms } from "@contentbee/shared/rules/workspace-platforms";
 import type { PlatformId } from "@contentbee/shared/platforms/types";
 import * as F from "@contentbee/shared/fixtures";
 import { businessKind } from "@contentbee/shared/rules/business-kind";
@@ -51,7 +51,7 @@ export function seedClient(c: ClientWorkspace & { category?: string; approverEma
     brand: { ...base.workspace.brand, colors: [c.color, ...base.workspace.brand.colors.slice(1)] },
     languages: { captions: [...base.workspace.languages.captions], default: base.workspace.languages.default },
   };
-  const ids = registry.enabled().map((m) => m.id);
+  const ids = workspacePlatforms(base.accounts.map((a) => a.platform));
   const accounts = blank ? [] : base.accounts.map((a, i) => ({ ...a, id: `${c.id}-acc${i}`, name: c.name, handle: `@${slug(c.name)}`, followers: Math.round(a.followers * (0.4 + c.usagePercent / 100)), health: c.health === "danger" && i === 0 ? ("needs_reconnect" as const) : ("connected" as const), tokenExpiresAt: `${addDays(today, 40 + i * 5)}T10:00` }));
 
   const titles = st?.posts?.length ? st.posts : products.map((p) => `${p.name} of the week`);

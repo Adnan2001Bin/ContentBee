@@ -171,6 +171,8 @@ At 100 workspaces × ~30 posts/week the tables stay small; the indexes above are
 - `browser_pair_codes` (RLS): `code_hash` (PK), member, `expires_at`, `used_at`.
 - `browser_jobs` (RLS): kind (`publish` | `readMetrics` | `listAccounts` | `ping`), key (unique per workspace + kind), platform, social account, device (pinned or taken), body (the protocol job body), state (`pending` → `sent` → `done` | `failed` | `expired`), result, error code / message / stage, step, `expires_at`, `sent_at`, `finished_at`.
 
+*(LI1, migration `0031_platform_notices`, 2026-12-25)* `workspaces.platform_notices` (jsonb, not null, default `{}`): per platform with a risk notice of its own, when it was accepted last and by which member (`{ "<platform>": { "at", "by" } }`); the audit has every acceptance. `browser_devices.accounts[]` entries may carry `type` (`page` | `profile`). `telegram_messages.undo` may hold a platform version's own texts under `"<platform>/<language>"` next to the shown ones (no migration; older rows keep working). Down migration `down/0031_platform_notices.sql` drops the column.
+
 ## R1 · Trend reading tables (migration 0022, 2026-12-23)
 - `trend_settings` (RLS, one row per workspace): `on`, `picks` (jsonb: hashtags, competitors `{ platform, handle }`), `next_at` (the planner's next read, after a random gap), `stops` (jsonb per platform: code, at, message), `resumed` (jsonb per platform: when the owner resumed; sent to the extension as `resumedAt`).
 - (R2) `trend_settings.insights_on` (default false): read the page's own insights in the browser; `browser_jobs.kind` also `readInsights`.

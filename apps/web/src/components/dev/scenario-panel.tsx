@@ -24,6 +24,7 @@ import { isPersistOn, setPersist } from "@/mocks/state";
 import { adminDb } from "@/mocks/admin";
 import { modeForArea, readApiModeEnv } from "@/lib/api/real/mode";
 import { registry } from "@contentbee/shared/platforms/registry";
+import { browserOnly } from "@contentbee/shared/rules/browser-route";
 import { useBrand } from "@/stores/brand";
 
 export const SHOW_SCENARIO_PANEL = process.env.NODE_ENV !== "production" || process.env.NEXT_PUBLIC_DEMO === "1";
@@ -78,7 +79,8 @@ function Panel() {
     region && clock.data
       ? `${formatLongDate(wallTimeToInstant(clock.data.wall, region.timezone), region)} · ${formatTime(wallTimeToInstant(clock.data.wall, region.timezone), region)}`
       : "…";
-  const platforms = registry.enabled({ switches: ws.data?.features });
+  // only an official login can expire
+  const platforms = registry.enabled({ switches: ws.data?.features }).filter((p) => !browserOnly(p));
 
   return (
     <>

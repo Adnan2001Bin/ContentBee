@@ -5,9 +5,9 @@
    (AD2) Every workspace also has its billing, and there are a few jobs that failed or hang (System health). The demo
    shop's own billing lives with the app (mocks/api/billing.ts). */
 import * as F from "@contentbee/shared/fixtures";
-import { registry } from "@contentbee/shared/platforms/registry";
 import { BUILT_IN_ROLES, SUPER_ADMIN } from "@contentbee/shared/rules/admin-permissions";
 import { GRACE_DAYS, priceOf, READ_ONLY_DAYS, TRIAL, type Cycle, type SubStatus } from "@contentbee/shared/rules/billing";
+import { workspacePlatforms } from "@contentbee/shared/rules/workspace-platforms";
 import type { Role } from "@contentbee/shared/types";
 import type { AdminAuditRow } from "@/lib/api/admin-types";
 import { getDb } from "./state";
@@ -204,7 +204,7 @@ function seedJobs(now: number): Pick<MockAdmin, "jobs" | "queues"> {
 
 function seedAdmin(now: number): MockAdmin {
   const regions = F.regionOptions;
-  const platforms = registry.enabled().map((m) => m.id);
+  const platforms = workspacePlatforms([]);
   const users: MockAdminUser[] = [];
   const workspaces: MockAdminWorkspace[] = [];
   const person = (u: Omit<MockAdminUser, "emailVerified" | "methods" | "twoFactor" | "suspendedAt"> & Partial<MockAdminUser>) =>

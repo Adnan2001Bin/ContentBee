@@ -15,6 +15,8 @@ import {
   adminRouteById, adminRoutes,
 } from "@contentbee/shared/contract";
 import { readInsightsNow, readTrendPage, runTrendCheckNow, stopInsightsCheckpoint, stopTrendsCheckpoint } from "@/mocks/scenario";
+import { registry } from "@contentbee/shared/platforms/registry";
+import { accountLabelFor, needsNotice } from "@contentbee/shared/rules/browser-route";
 import { defaultNotify } from "@contentbee/shared/rules/notify";
 import type { OnboardingDraft } from "@contentbee/shared/types";
 import { mockApi } from "@/mocks/api";
@@ -192,6 +194,55 @@ describe("mock ↔ contract parity (X1 browser route)", () => {
     expect(BrowserStatusSchema.parse(await mockApi.browser.pause(true)).paused).toBe(true);
     BrowserIdOut.parse(await mockApi.browser.disconnect(s1.devices[0].id));
     expect(BrowserStatusSchema.parse(await mockApi.browser.status()).devices).toHaveLength(0);
+  });
+
+  it("(LI1) a platform with its own notice: nothing opens it before the notice, then a look there lists its accounts", async () => {
+    const own = registry.enabled().filter((m) => needsNotice(m.id));
+    expect(own.length).toBeGreaterThan(0);
+    for (const m of own) {
+      resetDb();
+      const p = m.id;
+      const later = async (ms: number) => {
+        vi.useFakeTimers({ toFake: ["Date"] });
+        vi.setSystemTime(Date.now() + ms);
+        const s = BrowserStatusSchema.parse(await mockApi.browser.status());
+        vi.useRealTimers();
+        return s;
+      };
+      expect(BrowserStatusSchema.parse(await mockApi.browser.status())).toMatchObject({ notices: {}, ackAt: null });
+      await expect(mockApi.browser.scan({ platform: p })).rejects.toThrow(`Read the notice about ${m.name} and tick “I understand” first.`);
+      await expect(mockApi.browser.link({ platform: p, externalId: `demo-${p}-page` })).rejects.toThrow(/I understand/);
+      const s0 = BrowserStatusSchema.parse(await mockApi.browser.acceptNotice({ platform: p, understood: true }));
+      expect(s0.notices[p]).toMatch(/^\d{4}-\d{2}-\d{2}T/);
+      expect(s0.ackAt).toBeNull(); // the notice about the other platforms is still to be read
+      await expect(mockApi.browser.setRoute({ route: "browser" })).rejects.toThrow(/I understand/);
+      // its notice is enough to pair a browser, and a paired browser hasn't looked there yet
+      PairCodeOutSchema.parse(await mockApi.browser.pairCode());
+      const s1 = await later(5_000);
+      expect(s1.devices).toHaveLength(1);
+      expect(s1.candidates).toEqual([]);
+      expect(s1.devices[0].loggedIn).toEqual({});
+      // nor anywhere else: this notice covers only its own platform
+      await expect(mockApi.browser.scan()).rejects.toThrow("Read the notice about posting from your browser and tick “I understand” first.");
+      const other = registry.enabled().find((x) => !needsNotice(x.id))!;
+      await expect(mockApi.browser.link({ platform: other.id, externalId: `demo-${other.id}` })).rejects.toThrow(/posting from your browser/);
+      ScanOutSchema.parse(await mockApi.browser.scan({ platform: p }));
+      expect(BrowserStatusSchema.parse(await mockApi.browser.status()).jobs[0]).toMatchObject({ kind: "listAccounts", platform: p, state: "sent" });
+      const s2 = await later(5_000);
+      expect(s2.jobs[0]).toMatchObject({ kind: "listAccounts", platform: p, state: "done" });
+      const mine = s2.candidates.filter((c) => c.platform === p);
+      expect(mine.map((c) => c.accountType)).toEqual(m.accountTypes);
+      const acc = AddAccountOutSchema.parse(await mockApi.browser.link({ platform: p, externalId: mine[1].id }));
+      expect(acc).toMatchObject({ platform: p, link: "browser", accountType: accountLabelFor(m, mine[1].accountType) });
+      expect(BrowserStatusSchema.parse(await mockApi.browser.status()).candidates.filter((c) => c.linked).map((c) => c.id)).toEqual([mine[1].id]);
+      // connected now, so the general look goes there; the others join once the general notice is accepted
+      ScanOutSchema.parse(await mockApi.browser.scan());
+      expect(new Set((await later(5_000)).candidates.map((c) => c.platform))).toEqual(new Set([p]));
+      const all = BrowserStatusSchema.parse(await mockApi.browser.setRoute({ route: "browser", understood: true }));
+      expect(all.candidates.some((c) => c.platform === other.id)).toBe(true);
+    }
+    const plain = registry.enabled().find((m) => !needsNotice(m.id))!;
+    await expect(mockApi.browser.acceptNotice({ platform: plain.id, understood: true })).rejects.toThrow(`${plain.name} has no notice of its own.`);
   });
 });
 

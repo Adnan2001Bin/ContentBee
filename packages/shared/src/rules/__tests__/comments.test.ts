@@ -57,7 +57,7 @@ describe("protocol", () => {
 
 describe("platforms and planner", () => {
   it("comments come from the manifests", () => {
-    expect(commentsPlatforms()).toEqual(["facebook", "instagram"]);
+    expect(commentsPlatforms()).toEqual(["facebook", "instagram", "linkedin"]);
   });
   const pace = trendPace({});
   const base: CommentsPlanInput = {

@@ -3,6 +3,7 @@
    editor, the mock API, the server's gate and the platform adapters' validate. The rules come from each platform's
    manifest (`media.videoFormats`, else `media.video`); nothing here names a platform. */
 import type { Format, PlatformManifest, VideoRule } from "../platforms/types";
+import { formatOn, takesFormat } from "../platforms/formats";
 import { EXT, MB } from "./media";
 
 /** Formats that are a video post: the post needs the owner's video. */
@@ -15,8 +16,10 @@ export const isVideoFormat = (f: Format | string | null | undefined): boolean =>
  *  known (the check for it is skipped, never guessed). */
 export type OwnVideoFacts = { seconds: number | null; width: number | null; height: number | null; bytes: number; mime: string; codec?: string | null };
 
-/** The placement's rule: its own (`videoFormats`), else the platform's general video rule for a video format. */
-export function videoRuleFor(m: PlatformManifest, format: Format): VideoRule | null {
+/** The placement's rule: its own (`videoFormats`), else the platform's general video rule for a video format. (LI1) A
+ *  Reel on a platform without Reels follows the rule of the ordinary video it becomes there (`formatOn`). */
+export function videoRuleFor(m: PlatformManifest, asked: Format): VideoRule | null {
+  const format = formatOn(m, asked) ?? asked;
   const own = m.media.videoFormats?.[format];
   if (own) return own;
   if (!m.formats.includes(format) || !VIDEO_CAPABLE.includes(format)) return null;
@@ -28,11 +31,13 @@ export function videoRuleFor(m: PlatformManifest, format: Format): VideoRule | n
  *  the first of Reel, feed video that every platform takes, else the first that any of them takes (the platforms
  *  that can't take it say so in the check). Null: none of them takes a video. */
 export function videoFormatFor(manifests: PlatformManifest[], wanted?: Format | null): Format | null {
-  const takes = (f: Format) => (m: PlatformManifest) => m.formats.includes(f) && !!videoRuleFor(m, f);
-  if (wanted && VIDEO_FORMATS.includes(wanted) && manifests.length && manifests.every(takes(wanted))) return wanted;
-  for (const f of VIDEO_FORMATS) if (manifests.length && manifests.every(takes(f))) return f;
-  if (wanted && VIDEO_FORMATS.includes(wanted) && manifests.some(takes(wanted))) return wanted;
-  return VIDEO_FORMATS.find((f) => manifests.some(takes(f))) ?? null;
+  const takes = (f: Format) => (m: PlatformManifest) => takesFormat(m, f) && !!videoRuleFor(m, f);
+  // (LI1) a name no platform of the post uses isn't the post's format (a Reel only for a platform without Reels)
+  const named = (f: Format) => manifests.some((m) => m.formats.includes(f));
+  if (wanted && VIDEO_FORMATS.includes(wanted) && named(wanted) && manifests.every(takes(wanted))) return wanted;
+  for (const f of VIDEO_FORMATS) if (named(f) && manifests.every(takes(f))) return f;
+  if (wanted && VIDEO_FORMATS.includes(wanted) && named(wanted) && manifests.some(takes(wanted))) return wanted;
+  return VIDEO_FORMATS.find((f) => named(f) && manifests.some(takes(f))) ?? null;
 }
 
 /** The video formats a person may pick for these platforms (any platform takes it), in order. */
@@ -79,8 +84,10 @@ const typeName = (c: string) => c.toUpperCase();
 
 export type OwnVideoCheck = { label: string; status: "pass" | "warn" | "fail"; note?: string };
 
-/** The placement's name for messages: "Instagram Reels", "Facebook videos", "Facebook stories". */
-export function placementName(m: PlatformManifest, format: Format): string {
+/** The placement's name for messages: "Instagram Reels", "Facebook videos", "Facebook stories"; (LI1) a Reel is called
+ *  a video where the platform has no Reels. */
+export function placementName(m: PlatformManifest, asked: Format): string {
+  const format = formatOn(m, asked) ?? asked;
   const word = format === "reel" ? "Reels" : format === "story" ? "stories" : "videos";
   return `${m.name} ${word}`;
 }

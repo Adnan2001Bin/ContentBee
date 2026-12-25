@@ -3,8 +3,12 @@
    the weekend, the order turning from day to day so the posts don't all land at one hour. Hours are local wall time,
    so they hold in every time zone; which days are the weekend comes from the market pack's region (`weekend`), never
    from a country written in code. A plan that uses them says so ("a common good time for clothing shops; we'll learn
-   yours"). Data, like the market packs: a pack or a category can be tuned without touching the planners. */
+   yours"). Data, like the market packs: a pack or a category can be tuned without touching the planners.
+   (LI1) A platform whose readers keep other hours whatever the business sells (its manifest's `startingHours`) uses its
+   own; the working days still come from the market pack. */
+import { registry } from "../platforms/registry";
 import type { PlatformId } from "../platforms/types";
+import { platformNames } from "../rules/registry-text";
 import { markets } from "./registry";
 
 export type StartingTimes = {
@@ -39,13 +43,16 @@ export function weekendFor(country: string): number[] {
 }
 
 /** A starting best-time grid ([Mon..Sun][0..23]) for a category in a country: the likely hours scored 3, 2, 1, their
- *  order turning each day. */
-export function startingGrid(category: string, country: string): number[][] {
+ *  order turning each day. (LI1) `platform`: its own starting hours when its manifest has them. */
+export function startingGrid(category: string, country: string, platform?: PlatformId): number[][] {
   const t = startingTimes(category);
+  const own = platform ? registry.manifest(platform).startingHours : undefined;
+  const weekday = own?.workdays ?? t.weekday;
+  const off = own?.daysOff ?? t.weekend;
   const weekend = new Set(weekendFor(country));
   return Array.from({ length: 7 }, (_, d) => {
     const row = Array<number>(24).fill(0);
-    const hours = weekend.has(d) ? t.weekend : t.weekday;
+    const hours = weekend.has(d) ? off : weekday;
     const turn = d % hours.length;
     const order = [...hours.slice(turn), ...hours.slice(0, turn)];
     order.forEach((h, i) => (row[h] = hours.length - i));
@@ -61,12 +68,17 @@ export function gridsWithStart(own: Partial<Record<string, number[][]>>, platfor
     const g = own[p];
     if (g?.length && g.some((row) => row.some((v) => v > 0))) grids[p] = g;
     else {
-      grids[p] = startingGrid(category, country);
+      grids[p] = startingGrid(category, country, p);
       guessed.push(p);
     }
   }
   return { grids, guessed };
 }
 
-/** The sentence a planned post's reason gets when its time is the starting guess. */
-export const startingTimeNote = (category: string) => `The time is a common good time for ${startingTimes(category).shops}; we'll learn yours from your results.`;
+/** The sentence a planned post's reason gets when its time is the starting guess. (LI1) `platforms`: the ones the post
+ *  plan is for; when each has its own starting hours, the guess is the platform's, not the business category's. */
+export function startingTimeNote(category: string, platforms: readonly PlatformId[] = []): string {
+  const own = platforms.length > 0 && platforms.every((p) => registry.manifest(p).startingHours);
+  const whose = own ? `on ${platformNames(platforms)}` : `for ${startingTimes(category).shops}`;
+  return `The time is a common good time ${whose}; we'll learn yours from your results.`;
+}

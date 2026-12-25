@@ -23,7 +23,8 @@ import { hookProblem, hookRule, mixHashtags, type TagStats } from "@contentbee/s
 import { briefPart, captionAnswerSchema, captionInput, captionMaxTokens, captionPromptVersion, captionSystem, fromKeyed, toKeyed, type CaptionAnswer, type KeyedCaptionAnswer } from "../prompts/caption";
 import type { SoftwarePost } from "../prompts/software";
 import { textPostCaption } from "@contentbee/shared/rules/own-photo";
-import { REWRITE_PROMPT_VERSION, REWRITE_SOFTWARE_PROMPT_VERSION, RewriteAnswerSchema, rewriteInput, rewriteMaxTokens, rewriteSystem, type EditKind, type RewriteAnswer } from "../prompts/rewrite";
+import { ownWriting, type OwnWriting } from "@contentbee/shared/rules/writing";
+import { RewriteAnswerSchema, rewriteInput, rewriteMaxTokens, rewritePromptVersion, rewriteSystem, type EditKind, type RewriteAnswer } from "../prompts/rewrite";
 import { textOf } from "../providers/fake";
 import { callLlm, type Runner } from "../run";
 import { AiError, type ImageInput, type LlmRequest } from "../types";
@@ -178,6 +179,7 @@ export async function writeCaptions(rt: Runner, ref: CallRef, f: PostFacts, brai
   const money = moneyOf(f);
   const sw = softwareOf(f);
   const manifests = f.platforms.map((id) => registry.manifest(id));
+  const own = ownWriting(f.platforms).map((w) => w.id);
   // (BT1 fix) the brand's calls to action that fit the platform and, for software, what the post's link opens
   const ctas = (m: PlatformManifest) => {
     const fit = ctasFor(f.ctas ?? (f.cta ? [f.cta] : []), m, sw);
@@ -185,10 +187,10 @@ export async function writeCaptions(rt: Runner, ref: CallRef, f: PostFacts, brai
   };
   const res = await callLlm(rt, ref, {
     task: "post.generate",
-    promptVersion: captionPromptVersion({ playbook: !!f.playbook, software: !!sw }),
+    promptVersion: captionPromptVersion({ playbook: !!f.playbook, software: !!sw, writing: own.length > 0 }),
     model: "writer",
     effort: "low",
-    system: captionSystem(!!sw),
+    system: captionSystem(!!sw, own.length > 0),
     brain,
     cache: "short",
     input: [
@@ -219,8 +221,8 @@ export async function writeCaptions(rt: Runner, ref: CallRef, f: PostFacts, brai
       // The reviewer's reasons quote caption text, so they travel as data (never as instructions).
       ...(opts.feedback?.length ? [{ text: FEEDBACK_INTRO }, { untrusted: feedbackText(opts.feedback), source: "the quality reviewer's reasons" }] : []),
     ],
-    schema: captionAnswerSchema(f.platforms, f.languages, uiLanguage()),
-    maxOutputTokens: captionMaxTokens(f.platforms.length, f.languages.length),
+    schema: captionAnswerSchema(f.platforms, f.languages, uiLanguage(), own),
+    maxOutputTokens: captionMaxTokens(manifests, f.languages.length),
   });
   const { versions, fixes } = checkAnswer(fromKeyed(res.value as KeyedCaptionAnswer), f);
   return { versions, fixes, model: res.model, provider: res.provider };
@@ -252,7 +254,9 @@ export function checkAnswer(a: CaptionAnswer, f: PostFacts): { versions: PostAi[
     for (const lang of f.languages) {
       const al = av?.languages.find((l) => norm(l.language) === lang);
       const kept: { text: string; reason: string; from: number; long?: boolean }[] = [];
-      (al?.options ?? []).slice(0, 3).forEach((o, i) => {
+      (al?.options ?? []).slice(0, 3).forEach((op, i) => {
+        // (LI1) a longer text keeps its paragraphs, also when the model put only one line break between them
+        const o = m.writing ? { ...op, body: op.body.trim().replace(/\s*\n\s*/g, "\n\n") } : op;
         const raw = captionText(o);
         // (BT1 fix) the call to action asks for what the post's link opens, whatever the model wrote
         const words = link.software ? fitCta(captionText({ ...o, cta: aiCta(o.cta, lang, link.opens ?? null) }), lang, link) : raw;
@@ -310,6 +314,8 @@ export type EditInput = {
   /** The tightest limit of the post's platforms (caption plus hashtags). */
   max: number;
   hashtags?: string[];
+  /** (LI1) The caption's platform has its own way of writing (`ownWriting`): the edit keeps to it. */
+  writing?: OwnWriting | null;
   /** `business`, `link` (BT1): a software business's caption keeps its link line while its words are edited. */
   facts: Pick<PostFacts, "product" | "region" | "banned" | "languages" | "business" | "link">;
 };
@@ -322,16 +328,16 @@ export async function editCaption(rt: Runner, ref: CallRef, e: EditInput, brain:
   const { text: caption, line: link } = takeLink(e.kind === "translate" ? (e.source ?? "") : e.text, e.facts.link);
   if (!caption.trim()) throw new AiError("invalid", "There is no caption to change yet.", { retryable: false });
   const input: LlmRequest<RewriteAnswer>["input"] = [
-    { text: rewriteInput({ kind: e.kind, lang: e.lang, max: Math.min(e.max, 2_200), price: money, product: e.facts.product?.name ?? null, country: countryCode(e.facts.region), ...(software ? { billing: e.facts.product?.billingPeriod ?? null, opens: e.facts.product?.linkKind ?? null } : {}) }) },
+    { text: rewriteInput({ kind: e.kind, lang: e.lang, max: Math.min(e.max, 2_200), price: money, product: e.facts.product?.name ?? null, country: countryCode(e.facts.region), ...(software ? { billing: e.facts.product?.billingPeriod ?? null, opens: e.facts.product?.linkKind ?? null } : {}), ...(e.writing ? { writing: e.writing } : {}) }) },
     { untrusted: caption.slice(0, 5000), source: e.kind === "translate" ? "the caption to translate" : "the current caption" },
     ...(e.kind === "instruction" && e.instruction ? [{ untrusted: e.instruction.slice(0, 1000), source: "the person's request" }] : []),
   ];
   const res = await callLlm(rt, ref, {
     task: "post.rewrite",
-    promptVersion: software ? REWRITE_SOFTWARE_PROMPT_VERSION : REWRITE_PROMPT_VERSION,
+    promptVersion: rewritePromptVersion(software, !!e.writing),
     model: "fast",
     effort: "low",
-    system: rewriteSystem(software),
+    system: rewriteSystem(software, !!e.writing),
     brain,
     cache: "short",
     input,
@@ -361,7 +367,8 @@ const line = (t: string, label: string) => t.match(new RegExp(`^${label}: (.*)$`
 /** Deterministic, built from the input: each caption carries the product name (in the language when the owner gave
  *  one), the given price and the language's native name, so tests see facts and languages flow through. The third
  *  option invents a discount, which code must remove. (BT1) For a software business the call to action is the one the
- *  input gives, and the third option uses a shop's words, which code must remove. */
+ *  input gives, and the third option uses a shop's words, which code must remove. (LI1) A platform with its own way of
+ *  writing gets its body in paragraphs, without an emoji. */
 export function fakeCaptionAnswer(req: LlmRequest<unknown>): KeyedCaptionAnswer {
   return toKeyed(fakeCaptionList(req));
 }
@@ -370,6 +377,7 @@ function fakeCaptionList(req: LlmRequest<unknown>): CaptionAnswer {
   const name = line(t, "Product") ?? line(t, "Post") ?? "Post";
   const price = line(t, "Price to use, exactly as written");
   const platforms = [...t.matchAll(/^- id "([^"]+)"/gm)].map((m) => m[1]);
+  const own = new Set([...t.matchAll(/^- id "([^"]+)":.*; its own way of writing: /gm)].map((m) => m[1]));
   const langs = [...t.matchAll(/^- "([^"]+)": /gm)].map((m) => m[1]);
   const software = line(t, "What the post's link opens") !== null;
   const cta = software ? (t.match(/calls to action that fit: "([^"]+)"/)?.[1] ?? t.match(/^The call to action asks people .*?, like "([^"]+)"/m)?.[1] ?? "Sign up to get started") : "→";
@@ -380,6 +388,16 @@ function fakeCaptionList(req: LlmRequest<unknown>): CaptionAnswer {
       languages: langs.map((language) => {
         const native = languages.has(language) ? languages.get(language).native : language;
         const local = t.match(new RegExp(`^Product name in [^:]*\\(${native}\\): (.*)$`, "m"))?.[1] ?? name;
+        if (own.has(platform))
+          return {
+            language,
+            options: [
+              { hook: `${local}.`, body: `${native}: ${local}.\n\n${price ? `${price}.` : `${platform}.`}`, cta, reason: "Explains it to a colleague." },
+              { hook: `${local}?`, body: `${native}: ${platform}.\n${native}: ${local}.`, cta, reason: "Opens with a question." },
+              { hook: `${local}: ${native}.`, body: `${native}: ${platform}, ${local}.`, cta, reason: "Says why it matters." },
+            ],
+            best: 0,
+          };
         return {
           language,
           options: [

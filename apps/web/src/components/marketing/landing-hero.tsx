@@ -285,7 +285,7 @@ export function PlatformStrip() {
     <section className="pt-9 pb-2" aria-labelledby="ps-title">
       <div className="mk-wrap wide">
         <h2 id="ps-title" className="mb-[18px] text-center text-[13px] font-normal text-muted-foreground">
-          Posts through the official APIs of
+          Posts for you on
         </h2>
         <div className="ps-mask">
           <div className="ps-track">

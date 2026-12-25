@@ -10,6 +10,7 @@ import { inSentence } from "@contentbee/shared/rules/region";
 import { roleLabel } from "@contentbee/shared/rules/roles";
 import { editWords } from "@contentbee/shared/rules/captions";
 import { rewrite } from "@contentbee/shared/rules/studio";
+import { textGroups, undoneTexts, undoTexts, versionTexts, type TextGroup } from "@contentbee/shared/rules/writing";
 import { textEdit } from "../services/ai";
 import { needsPersonText } from "@contentbee/shared/rules/review";
 import {
@@ -330,7 +331,7 @@ async function act(deps: ServiceDeps, bot: Bot, ctx: WorkspaceCtx, chat: Chat, r
     case "undo": {
       const before = row.undo as Record<string, string> | null;
       if (!before) throw new HttpError("conflict", "There's nothing to undo.");
-      await saveCaptions(deps, ctx, needPost(), () => before);
+      await saveCaptions(deps, ctx, needPost(), (_, pf) => undoneTexts(before, pf));
       return { tone: "info", done: t.undone, out: [] };
     }
     case "retry": {
@@ -403,15 +404,36 @@ async function closeOtherPreviews(deps: ServiceDeps, bot: Bot, workspaceId: stri
 }
 
 /** Saves new captions on every platform version (the studio's save, so the same checks apply). */
-export async function saveCaptions(deps: ServiceDeps, ctx: WorkspaceCtx, postId: string, next: (current: Record<string, string>) => Record<string, string>): Promise<ContentItem> {
+export async function saveCaptions(deps: ServiceDeps, ctx: WorkspaceCtx, postId: string, next: (current: Record<string, string>, platform: PlatformId) => Record<string, string>): Promise<ContentItem> {
   const item = await posts.get(deps, ctx, postId);
   const versions = Object.fromEntries(
     item.platforms.map((pf) => {
       const v = item.versions?.[pf] ?? { captions: item.captions, hashtags: [], ratio: "" };
-      return [pf, { ...v, captions: next(v.captions) }];
+      return [pf, { ...v, captions: next(v.captions, pf) }];
     }),
   ) as Partial<Record<PlatformId, NonNullable<ContentItem["versions"]>[PlatformId]>>;
   return posts.save(deps, ctx, postId, { title: item.title, platforms: item.platforms, versions: versions as posts.Draft["versions"], scheduledAt: item.scheduledAt });
+}
+
+/** (LI1) Makes the asked change on each text of the post and saves them: the one the chat shows (the usual platforms
+ *  share it, as before) and the own text of a platform with its own way of writing. `edit` answers null when nothing
+ *  usable came of the change: that text stays as it was. Returns the text to show (null: nothing was saved) and the
+ *  lines with the other texts that changed, for the same reply (the person may approve them right there). */
+export async function changeTexts(
+  deps: ServiceDeps,
+  ctx: WorkspaceCtx,
+  item: ContentItem,
+  o: { from: string; to: string },
+  edit: (g: TextGroup) => Promise<string | null>,
+): Promise<{ shown: string | null; others: string }> {
+  const made = await Promise.all(textGroups(versionTexts(item), o.from).map(async (g) => ({ ...g, text: await edit(g) })));
+  const shown = made[0]?.text ?? null;
+  if (shown == null) return { shown, others: "" };
+  await saveCaptions(deps, ctx, item.id, (c, p) => {
+    const text = made.find((g) => g.platforms.includes(p))?.text;
+    return text == null ? c : { ...c, [o.to]: text };
+  });
+  return { shown, others: made.slice(1).flatMap((g) => (g.text == null ? [] : [`\n\n${T().ownText(platformNames(g.platforms))}\n“${g.text}”`])).join("") };
 }
 
 /** (A3) The same quality gate as the app after a change from Telegram: the rules, the fact rules and the AI reviewer.
@@ -493,25 +515,26 @@ async function typed(deps: ServiceDeps, bot: Bot, links: systemRepo.TelegramLink
       return sayHere(who, { text: t.moved(moved.title, p.fmt.when(moved.scheduledAt)), postId: item.id, buttons: [{ label: t.keep(keepWhen(was, ins.at, p.fmt)), action: "time", value: was }] });
     }
     const region = p.fmt.region;
-    const before = { ...item.captions };
-    const base = item.captions[p.defaultLanguage] ?? "";
+    const before = undoTexts(versionTexts(item));
     if (ins.kind === "translate") {
       const lang = languages.get(ins.lang);
       if (!ins.known) return sayHere(who, { text: t.notCaptionLanguage(lang.native) });
       await beforeActing();
       // A2: the text engine translates; the rule-based stand-in when the AI is off, over budget or down.
-      const cap = item.captions[ins.lang] || (await textEdit(deps, ctx, { kind: "translate", text: "", source: base, lang: ins.lang, productId: item.productId, platforms: item.platforms })) || rewrite(base, "translate", { price, region, source: base });
-      await saveCaptions(deps, ctx, item.id, (c) => ({ ...c, [ins.lang]: cap }));
-      return sayHere(who, { text: `${t.inLanguage(lang.native, cap)}${await recheck(deps, ctx, item.id)}`, postId: item.id, buttons: AFTER_CHANGE_BUTTONS, undo: before });
+      const { shown, others } = await changeTexts(deps, ctx, item, { from: p.defaultLanguage, to: ins.lang }, async ({ text: base, platforms }) =>
+        (item.versions?.[platforms[0]]?.captions ?? item.captions)[ins.lang] || (await textEdit(deps, ctx, { kind: "translate", text: "", source: base, lang: ins.lang, productId: item.productId, platforms })) || rewrite(base, "translate", { price, region, source: base }),
+      );
+      return sayHere(who, { text: `${t.inLanguage(lang.native, shown ?? "")}${others}${await recheck(deps, ctx, item.id)}`, postId: item.id, buttons: AFTER_CHANGE_BUTTONS, undo: before });
     }
     // A2: the typed change goes to the text engine as the person wrote it; parseInstruction's rules are the fallback.
     // A3 fix: "more professional" drops the emoji by code too (the model sometimes kept them).
     const calmerAsked = ins.kind === "rewrite" && ins.steps.includes("pro");
     await beforeActing();
-    const byAi = await textEdit(deps, ctx, { kind: "instruction", text: base, instruction: text, lang: p.defaultLanguage, productId: item.productId, platforms: item.platforms, calmer: calmerAsked });
-    const cap = byAi ?? editWords(base, p.category, (b) => (ins.kind === "append" ? appendSentence(b, ins.text) : ins.steps.reduce((t, k) => rewrite(t, k, { price, region }), b)));
-    await saveCaptions(deps, ctx, item.id, (c) => ({ ...c, [p.defaultLanguage]: cap }));
-    return sayHere(who, { text: `${ins.kind === "append" ? changeIntro([], false) : changeIntro(ins.steps, !!price)}\n“${cap}”${await recheck(deps, ctx, item.id)}`, postId: item.id, buttons: AFTER_CHANGE_BUTTONS, undo: before });
+    const { shown, others } = await changeTexts(deps, ctx, item, { from: p.defaultLanguage, to: p.defaultLanguage }, async ({ text: base, platforms }) => {
+      const byAi = await textEdit(deps, ctx, { kind: "instruction", text: base, instruction: text, lang: p.defaultLanguage, productId: item.productId, platforms, calmer: calmerAsked });
+      return byAi ?? editWords(base, p.category, (b) => (ins.kind === "append" ? appendSentence(b, ins.text) : ins.steps.reduce((t, k) => rewrite(t, k, { price, region }), b)));
+    });
+    return sayHere(who, { text: `${ins.kind === "append" ? changeIntro([], false) : changeIntro(ins.steps, !!price)}\n“${shown ?? ""}”${others}${await recheck(deps, ctx, item.id)}`, postId: item.id, buttons: AFTER_CHANGE_BUTTONS, undo: before });
   } catch (e) {
     const msg = fail(e);
     if (!msg) throw e;

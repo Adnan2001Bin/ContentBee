@@ -18,6 +18,7 @@ import { editProblem, editWords, lengthIntent } from "@contentbee/shared/rules/c
 import { AFTER_CHANGE_BUTTONS, appendSentence, changeIntro, keepWhen, parseInstruction } from "@contentbee/shared/rules/telegram";
 import { approvalTarget, CHAT_LIMITS, chatAllowed, chatTexts, matchPosts, type SearchPost } from "@contentbee/shared/rules/telegram-chat";
 import { waitingForApproval } from "@contentbee/shared/rules/posts";
+import { undoTexts, versionTexts } from "@contentbee/shared/rules/writing";
 import type { BillingPeriod, Role, TelegramButton, WallTime } from "@contentbee/shared/types";
 import { dailyText, mayUse, mayUseTool, place, platformNames, toolsFor, weeklyText, type Bot, type Chat, type Outgoing, type Place } from "@contentbee/telegram";
 import { HttpError } from "../errors";
@@ -25,7 +26,7 @@ import type { WorkspaceCtx } from "../plugins/contract";
 import { aiOn, textEdit } from "../services/ai";
 import { audit, type ServiceDeps } from "../services/common";
 import * as posts from "../services/posts";
-import { asCtx, inWs, recheck, saveCaptions, type Acted } from "./handle";
+import { asCtx, changeTexts, inWs, recheck, type Acted } from "./handle";
 import { beforeActing, runKey } from "./run";
 
 
@@ -364,18 +365,18 @@ async function editPost(deps: ServiceDeps, bot: Bot, ctx: WorkspaceCtx, chat: Ch
     return { p: { defaultLanguage: p.defaultLanguage, captionLanguages: p.captionLanguages, nowWall: p.nowWall, region: p.fmt.region, category: p.category }, price: prod ? captionPrice({ price: prod.price, priceKnown: prod.priceKnown, billingPeriod: prod.billingPeriod as BillingPeriod | null }, p.fmt.region, p.category, p.defaultLanguage) : null };
   });
   const say = (m: Parameters<Bot["say"]>[2]) => inWs(deps, ws, async (pl: Place) => [await bot.say(pl, chat, m)]);
-  const before = { ...item.captions };
-  const base = item.captions[p.defaultLanguage] ?? "";
-  if (!base.trim()) {
+  const before = undoTexts(versionTexts(item));
+  if (!item.captions[p.defaultLanguage]?.trim()) {
     await posts.generate(deps, ctx, item.id, change);
     return say({ text: t.writingCaption(item.title), linkPostId: item.id, link: { href: `/app/studio/${item.id}`, label: t.openPost } });
   }
   if (language && language !== p.defaultLanguage) {
     const name = languages.has(language) ? languages.get(language).native : language;
     if (!p.captionLanguages.includes(language)) return say({ text: t.notCaptionLanguage(name) });
-    const cap = (await textEdit(deps, ctx, { kind: "translate", text: "", source: base, lang: language, productId: item.productId, platforms: item.platforms })) || rewrite(base, "translate", { price, region: p.region, source: base });
-    await saveCaptions(deps, ctx, item.id, (c) => ({ ...c, [language]: cap }));
-    return say({ text: `${t.inLanguage(name, cap)}${await recheck(deps, ctx, item.id)}`, postId: item.id, buttons: AFTER_CHANGE_BUTTONS, undo: before });
+    const { shown, others } = await changeTexts(deps, ctx, item, { from: p.defaultLanguage, to: language }, async ({ text: base, platforms }) =>
+      (await textEdit(deps, ctx, { kind: "translate", text: "", source: base, lang: language, productId: item.productId, platforms })) || rewrite(base, "translate", { price, region: p.region, source: base }),
+    );
+    return say({ text: `${t.inLanguage(name, shown ?? "")}${others}${await recheck(deps, ctx, item.id)}`, postId: item.id, buttons: AFTER_CHANGE_BUTTONS, undo: before });
   }
   const ins = parseInstruction(change, { scheduledAt: item.scheduledAt, nowWall: p.nowWall, defaultLanguage: p.defaultLanguage, captionLanguages: p.captionLanguages });
   const calmerAsked = ins.kind === "rewrite" && ins.steps.includes("pro");
@@ -385,18 +386,20 @@ async function editPost(deps: ServiceDeps, bot: Bot, ctx: WorkspaceCtx, chat: Ch
   // (A8 re-test, an A6 regression) a typed change about the length ("a bit longer") is never added to the caption as a
   // sentence: the rule-based edit can only shorten, so a longer text the AI couldn't write is "nothing changed"
   const intent = ins.kind === "rewrite" ? null : lengthIntent(change);
-  const ruled = () => editWords(base, p.category, (b) => (ins.kind === "rewrite" ? ins.steps.reduce((x, k) => rewrite(x, k, { price, region: p.region }), b) : intent === "shorter" ? rewrite(b, "shorter", { price, region: p.region }) : intent ? b : appendSentence(b, change)));
-  const same = (x: string | null) => !x || x.trim() === base.trim();
-  const byAi = await textEdit(deps, ctx, one ? { kind: one, text: base, lang: p.defaultLanguage, productId: item.productId, platforms: item.platforms } : { kind: "instruction", text: base, instruction: change, lang: p.defaultLanguage, productId: item.productId, platforms: item.platforms, calmer: calmerAsked });
+  const ruled = (base: string) => editWords(base, p.category, (b) => (ins.kind === "rewrite" ? ins.steps.reduce((x, k) => rewrite(x, k, { price, region: p.region }), b) : intent === "shorter" ? rewrite(b, "shorter", { price, region: p.region }) : intent ? b : appendSentence(b, change)));
   // (A6 @live) Never say "here is a shorter version" of the same text: the rule-based rewrite when the AI's equals it;
   // nothing saved when that does too. (A8 re-test) Code checks the length moved the asked way and no call to action
   // was added, for the AI's text and the rule's alike.
   const kindOf = one ?? "instruction";
-  const fits = (x: string | null) => !same(x) && !editProblem(kindOf, base, x!, change);
-  const cap = fits(byAi) ? byAi! : ruled();
-  if (!fits(cap)) return say({ text: t.noChange, postId: item.id });
-  await saveCaptions(deps, ctx, item.id, (c) => ({ ...c, [p.defaultLanguage]: cap }));
+  const { shown, others } = await changeTexts(deps, ctx, item, { from: p.defaultLanguage, to: p.defaultLanguage }, async ({ text: base, platforms }) => {
+    const byAi = await textEdit(deps, ctx, one ? { kind: one, text: base, lang: p.defaultLanguage, productId: item.productId, platforms } : { kind: "instruction", text: base, instruction: change, lang: p.defaultLanguage, productId: item.productId, platforms, calmer: calmerAsked });
+    const fits = (x: string | null): x is string => !!x && x.trim() !== base.trim() && !editProblem(kindOf, base, x, change);
+    if (fits(byAi)) return byAi;
+    const cap = ruled(base);
+    return fits(cap) ? cap : null;
+  });
+  if (shown == null) return say({ text: t.noChange, postId: item.id });
   const intro = ins.kind === "rewrite" ? changeIntro(ins.steps, !!price) : changeIntro([], false);
-  return say({ text: `${intro}\n“${cap}”${await recheck(deps, ctx, item.id)}`, postId: item.id, buttons: AFTER_CHANGE_BUTTONS, undo: before });
+  return say({ text: `${intro}\n“${shown}”${others}${await recheck(deps, ctx, item.id)}`, postId: item.id, buttons: AFTER_CHANGE_BUTTONS, undo: before });
 }
 

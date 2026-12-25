@@ -20,6 +20,7 @@ import { reviewPromptVersion, reviewAnswerSchema, reviewInput, reviewMaxTokens, 
 import { textOf } from "../providers/fake";
 import { callLlm, type Runner } from "../run";
 import { AiError, type LlmRequest } from "../types";
+import { ownWriting } from "@contentbee/shared/rules/writing";
 import { moneyOf, postFactContext, productFacts, softwarePost, uiLanguage, type PostFacts } from "./text";
 
 /** One caption to check. `key` is unique in the call (platform, language and option). */
@@ -144,7 +145,6 @@ export async function reviewTexts(
 ): Promise<ReviewedTargets> {
   // (BT1) a software business's captions are judged by the software rules, under their own version
   const software = softwarePost(f);
-  const version = reviewPromptVersion(!!software);
   const base = {
     title: f.title,
     format: f.format,
@@ -158,7 +158,17 @@ export async function reviewTexts(
     ...(software ? { software } : {}),
   };
   const platformName = (t: ReviewTarget) => (registry.has(t.platform) ? registry.manifest(t.platform).name : t.platform);
-  const keys = targets.map((t) => memoKey(version, reviewInput({ ...base, captions: [{ id: "c1", platform: platformName(t), lang: t.lang }] }), brain, t));
+  // (LI1) the platforms with their own way of writing: said only when one of their captions is judged, so the verdicts
+  // of the other captions (and their memo) stay the same whatever else is on the post
+  const ways = (ts: ReviewTarget[]) => ownWriting(ts.map((t) => t.platform)).map(({ name, tone }) => ({ name, tone }));
+  const about = (ts: ReviewTarget[]) => {
+    const writing = ways(ts);
+    return { version: reviewPromptVersion(!!software, writing.length > 0), own: writing.length ? { writing } : {} };
+  };
+  const keys = targets.map((t) => {
+    const { version, own } = about([t]);
+    return memoKey(version, reviewInput({ ...base, ...own, captions: [{ id: "c1", platform: platformName(t), lang: t.lang }] }), brain, t);
+  });
   const known = opts.memo ? await opts.memo.get(keys) : new Map<string, ReviewMemoEntry>();
   const todo = targets.map((t, i) => ({ t, key: keys[i] })).filter((x) => !known.has(x.key));
   const items = new Map<string, ReviewItem[]>();
@@ -168,16 +178,17 @@ export async function reviewTexts(
   if (todo.length && !rt) throw new AiError("unavailable", "The AI reviewer can't run now.");
   if (todo.length && rt) {
     const ids = todo.map((_, i) => `c${i + 1}`);
+    const { version, own } = about(todo.map((x) => x.t));
     const res = await callLlm(rt, ref, {
       task: "post.review",
       promptVersion: version,
       model: "fast",
       effort: "low",
-      system: reviewSystem(!!software),
+      system: reviewSystem(!!software, !!own.writing),
       brain,
       cache: "short",
       input: [
-        { text: reviewInput({ ...base, captions: todo.map(({ t }, i) => ({ id: ids[i], platform: platformName(t), lang: t.lang })) }) },
+        { text: reviewInput({ ...base, ...own, captions: todo.map(({ t }, i) => ({ id: ids[i], platform: platformName(t), lang: t.lang })) }) },
         ...todo.map(({ t }, i) => ({ untrusted: t.text.slice(0, 3000), source: `caption ${ids[i]}` })),
       ],
       schema: reviewAnswerSchema(ids),

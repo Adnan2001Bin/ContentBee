@@ -1,8 +1,9 @@
 /* Post captions (A2, text agent; specs/ai/architecture.md §3–§4, §11). One call writes every platform version of a
    post in every caption language: three options each (a hook, a body, a call to action), the best one marked, and
    hashtags per platform. Platform names, limits and languages are read from the registries and passed in; nothing
-   here names a platform, a language, a country or a currency. The answer is parsed with Zod; code then checks prices,
-   offers, sizes, banned words, length and hashtags (shared/rules/captions.ts). */
+   here names a platform, a language, a country or a currency. (LI1) A platform whose readers expect another kind of text
+   says so in its manifest (`writing`): its captions get that length and tone, in the same call. The answer is parsed
+   with Zod; code then checks prices, offers, sizes, banned words, length and hashtags (shared/rules/captions.ts). */
 import { z } from "zod";
 import { languages } from "@contentbee/shared/markets/languages";
 import { FORMAT_LABEL, type Format, type PlatformManifest } from "@contentbee/shared/platforms/types";
@@ -18,11 +19,20 @@ export const CAPTION_PLAYBOOK_PROMPT_VERSION = "caption-8";
  *  offered every one of the brand's, so a post over a sign-up page ended with "Start your free trial". */
 export const CAPTION_SOFTWARE_PROMPT_VERSION = "caption-11";
 export const CAPTION_SOFTWARE_PLAYBOOK_PROMPT_VERSION = "caption-12";
-/** The version a post's captions are written with. */
-export const captionPromptVersion = (o: { playbook: boolean; software: boolean }) =>
-  o.software ? (o.playbook ? CAPTION_SOFTWARE_PLAYBOOK_PROMPT_VERSION : CAPTION_SOFTWARE_PROMPT_VERSION) : o.playbook ? CAPTION_PLAYBOOK_PROMPT_VERSION : CAPTION_PROMPT_VERSION;
+/** (LI1) The four prompts with the rule for a platform that has its own way of writing (the manifest's `writing`): used
+ *  only when such a platform is on the post (the requests of every other post stay as they are, byte for byte). */
+export const CAPTION_WRITING_PROMPT_VERSION = "caption-13";
+export const CAPTION_WRITING_PLAYBOOK_PROMPT_VERSION = "caption-14";
+export const CAPTION_WRITING_SOFTWARE_PROMPT_VERSION = "caption-15";
+export const CAPTION_WRITING_SOFTWARE_PLAYBOOK_PROMPT_VERSION = "caption-16";
+/** The version a post's captions are written with. `writing` (LI1): a platform of the post has its own way of writing. */
+export function captionPromptVersion(o: { playbook: boolean; software: boolean; writing?: boolean }): string {
+  if (o.writing) return o.software ? (o.playbook ? CAPTION_WRITING_SOFTWARE_PLAYBOOK_PROMPT_VERSION : CAPTION_WRITING_SOFTWARE_PROMPT_VERSION) : o.playbook ? CAPTION_WRITING_PLAYBOOK_PROMPT_VERSION : CAPTION_WRITING_PROMPT_VERSION;
+  return o.software ? (o.playbook ? CAPTION_SOFTWARE_PLAYBOOK_PROMPT_VERSION : CAPTION_SOFTWARE_PROMPT_VERSION) : o.playbook ? CAPTION_PLAYBOOK_PROMPT_VERSION : CAPTION_PROMPT_VERSION;
+}
 
-/** The longest caption we ask for, whatever the platform allows: short posts do better and cost less. */
+/** The longest caption we ask for, whatever the platform allows: short posts do better and cost less. (LI1) A platform
+ *  with its own way of writing has its own (the manifest's `writing.chars.max`). */
 export const SOFT_MAX = 600;
 
 /** One option: the parts a caption is built from (code joins them). Every field is required. */
@@ -52,29 +62,35 @@ export const CaptionAnswerSchema = z.object({
 });
 export type CaptionAnswer = z.infer<typeof CaptionAnswerSchema>;
 
-const LangSetSchema = (ui?: string) =>
-  z.object({
+/** (LI1) An option for a platform with its own way of writing: the body is longer, in paragraphs. */
+const LongOptionSchema = OptionSchema.extend({ body: z.string().describe("the facts and what they mean for the reader, in two to four short paragraphs with an empty line between them") });
+
+const LangSetSchema = (ui?: string, long = false) => {
+  const option = long ? LongOptionSchema : OptionSchema;
+  return z.object({
     options: z
       .array(
         ui
-          ? OptionSchema.extend({ reason: z.string().describe(`why this option could work, one short sentence for the business owner, written in ${ui} whatever the caption's language`) })
-          : OptionSchema,
+          ? option.extend({ reason: z.string().describe(`why this option could work, one short sentence for the business owner, written in ${ui} whatever the caption's language`) })
+          : option,
       )
       .describe("exactly three different options"),
     best: z.number().describe("the index (0, 1 or 2) of the option most likely to work best"),
   });
-const PlatformSetSchema = (langs: string[], ui?: string) =>
+};
+const PlatformSetSchema = (langs: string[], ui?: string, long = false) =>
   z.object({
     hashtags: z.array(z.string()).describe("search words for this platform without the brand's own hashtags, as many as asked"),
-    languages: z.object(Object.fromEntries(langs.map((l) => [l, LangSetSchema(ui)]))).strict(),
+    languages: z.object(Object.fromEntries(langs.map((l) => [l, LangSetSchema(ui, long)]))).strict(),
   });
 
 /** The schema the model answers in: one required key per platform id and per language code, so strict structured
  *  output can't leave a platform or a language out (a free array let the model stop after the first one). Built from
- *  the post's platforms and languages (registry ids), never fixed names. */
-export function captionAnswerSchema(platforms: string[], langs: string[], uiLanguage?: string) {
+ *  the post's platforms and languages (registry ids), never fixed names. `long` (LI1): the platforms with their own way
+ *  of writing. */
+export function captionAnswerSchema(platforms: string[], langs: string[], uiLanguage?: string, long: readonly string[] = []) {
   const ui = uiLanguage ? langLabel(uiLanguage) : undefined;
-  return z.object({ versions: z.object(Object.fromEntries(platforms.map((p) => [p, PlatformSetSchema(langs, ui)]))).strict() });
+  return z.object({ versions: z.object(Object.fromEntries(platforms.map((p) => [p, PlatformSetSchema(langs, ui, long.includes(p))]))).strict() });
 }
 export type KeyedCaptionAnswer = { versions: Record<string, { hashtags: string[]; languages: Record<string, z.infer<ReturnType<typeof LangSetSchema>>> }> };
 
@@ -95,9 +111,15 @@ export function toKeyed(a: CaptionAnswer): KeyedCaptionAnswer {
 
 export const langLabel = (code: string) => (languages.has(code) ? `${languages.get(code).name} (${languages.get(code).native})` : code);
 
+/** (LI1) The rule for platforms with their own way of writing. A longer text invites filling, so it says what to do with
+ *  few facts; the reviewer and code check the claims as always. */
+const WRITING_RULE =
+  "- Some platforms have their own way of writing: their line in the input says how. Write that platform's captions that way (its length, its tone, its paragraphs): it comes before \"one to three short sentences\" and before the brand's usual liveliness, and every other rule here stays. Write them for that platform from the start, never as a longer copy of another platform's caption. A longer text needs no more facts: say what the facts given mean for the reader, and when there are few facts, stay near the shorter length. Never fill it with claims, numbers, examples or stories the facts don't give.";
+
 /** The rules (stable, cached with the brain block). `software` (BT1): the business sells software, so the rules about a
- *  shop (stock, sizes, delivery, visits, how a product looks) give way to its own (features, trials, starting online). */
-export function captionSystem(software = false): string {
+ *  shop (stock, sizes, delivery, visits, how a product looks) give way to its own (features, trials, starting online).
+ *  `writing` (LI1): a platform of the post has its own way of writing. */
+export function captionSystem(software = false, writing = false): string {
   return [
     software
       ? "You write social media captions for one small business that makes software (an app or an online service). The business brain block is the only source of facts about the business, its plans and its features."
@@ -138,6 +160,7 @@ export function captionSystem(software = false): string {
     software
       ? "- Each option has a hook (the first line), a body (one to three short sentences) and a call to action: the one listed for that platform that says what the link opens, said naturally in the caption's language; when none is listed, the invitation named for that platform. Never send people to \"the link in bio\" on a platform whose links are clickable."
       : "- Each option has a hook (the first line), a body (one to three short sentences) and a call to action: one of the calls to action listed for that platform, said naturally in the caption's language; when none is listed, a simple invitation to message the business. Never send people to \"the link in bio\" on a platform whose links are clickable.",
+    ...(writing ? [WRITING_RULE] : []),
     "- The three options must differ in approach (for example a question, a benefit, a scene of how it is used), not only in words.",
     "- Each reason is one short sentence for the business owner, always written in the interface language named in the input, never in the caption's language: the reasons of every option, in every caption language, are written in the interface language (a reason for a Spanish caption is still written in the interface language).",
     "- Write each language in the regional variant given for it (its spelling, words and forms of address), never another country's variant.",
@@ -186,6 +209,10 @@ export function angleOf(p: Pick<CaptionPostInput, "title" | "campaign">): string
   return [p.title.trim(), p.campaign?.step ? `campaign step "${p.campaign.step}"` : ""].filter(Boolean).join("; ");
 }
 
+/** (LI1) How a platform's captions are written there, for its line in the input ("" for the others). */
+const ownWay = (m: Pick<PlatformManifest, "writing">) =>
+  m.writing ? `; its own way of writing: ${m.writing.chars.min} to ${m.writing.chars.max} characters in all, the body in two to four short paragraphs with an empty line between them; ${m.writing.tone}` : "";
+
 /** The volatile input: the post, its product's facts, the platforms and languages to write. */
 export function captionInput(p: CaptionPostInput): string {
   const sw = p.software ? softwareLines(p.software, p.languages, p.country) : null;
@@ -219,7 +246,7 @@ export function captionInput(p: CaptionPostInput): string {
     ...(sw ? sw.facts : []),
     giveaway,
     "Platforms (one entry each, in this order):",
-    ...p.platforms.map(({ manifest: m, hashtags, ctas: c }) => `- id "${m.id}": ${m.name}; at most ${Math.min(m.text.maxCaption, SOFT_MAX)} characters per caption; ${hashtags} hashtags${m.text.linksClickable ? "" : "; links in captions are not clickable, so don't write a web address"}${ctas(c)}`),
+    ...p.platforms.map(({ manifest: m, hashtags, ctas: c }) => `- id "${m.id}": ${m.name}; at most ${Math.min(m.text.maxCaption, m.writing?.chars.max ?? SOFT_MAX)} characters per caption; ${hashtags} hashtags${m.text.linksClickable ? "" : "; links in captions are not clickable, so don't write a web address"}${ctas(c)}${ownWay(m)}`),
     "Languages (write every one for every platform; the first is the business's default):",
     ...p.languages.map((l) => {
       const variant = languages.has(l) ? languages.variantFor(l, p.country) : null;
@@ -239,5 +266,7 @@ export function captionInput(p: CaptionPostInput): string {
 /** The brief (what the person typed for an AI start) is their text, passed as data. */
 export const briefPart = (brief: string) => (brief.trim() ? [{ untrusted: brief.trim().slice(0, 500), source: "the post brief typed by the business" }] : []);
 
-/** Output room for one call: thinking, plus about 250 tokens per option. */
-export const captionMaxTokens = (platforms: number, langs: number) => Math.min(24_000, 2_000 + platforms * langs * 3 * 250);
+/** Output room for one call: thinking, plus about 250 tokens per option. (LI1) A platform with longer texts gets room for
+ *  them in any script (some take a token for every two characters). */
+export const captionMaxTokens = (platforms: readonly Pick<PlatformManifest, "writing">[], langs: number) =>
+  Math.min(24_000, 2_000 + langs * 3 * platforms.reduce((n, m) => n + 250 + Math.ceil((m.writing?.chars.max ?? 0) * 0.6), 0));

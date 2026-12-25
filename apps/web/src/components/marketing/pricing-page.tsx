@@ -14,6 +14,7 @@ import { QueryState } from "@/components/ui/query-state";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Segmented } from "@/components/ui/segmented";
 import { registry } from "@contentbee/shared/platforms/registry";
+import { enabledPlatformNames } from "@contentbee/shared/rules/registry-text";
 import { yearlyLabel, yearlyOffer, type TrialOffer } from "@contentbee/shared/rules/billing";
 import type { Plan } from "@contentbee/shared/types";
 import { useSystemSettings } from "@/lib/api/use-system-settings";
@@ -236,7 +237,7 @@ function CompareTable({ plans, billing, period }: { plans: Plan[]; billing: Plan
   const enabled = registry.enabled();
   const firstIndex = new Map<string, number>();
   plans.forEach((p, i) => p.features.filter((f) => !f.startsWith("Everything in")).forEach((f) => !firstIndex.has(f) && firstIndex.set(f, i)));
-  const platformRow = enabled.map((p) => p.name).join(" and ");
+  const platformRow = enabledPlatformNames();
   const featureRows = [...firstIndex.entries()].filter(([f]) => f !== platformRow && !/client workspaces$/.test(f));
   const pop = plans.findIndex((p) => p.popular);
   const numbers: [string, (p: Plan) => number][] = [

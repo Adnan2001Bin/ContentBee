@@ -553,3 +553,25 @@ Each principle below is a rule in code (file in brackets). Sources are the ones 
 - **Screenshots** (`photo-2`): name, kind, what people can do there, tags. Never a price, a trial, an address or a person's data from the screen. During setup the type picked there decides how a picture is read; a short video is read by its cover.
 - **Simple versions (AI off, capped or failing)** follow the same rules: `simpleOptions` writes from the plan's description, its price with the period and the link's call to action; the rule planners, research and trend check use the kind's titles.
 - **Not changed**: the parked image and video engines (off) have no software version.
+
+## 32. As built in LI1 · A platform with its own way of writing (2026-12-25)
+- **The manifest says how to write there** (`writing: { tone, chars }`, `platforms/plugin-contract.md`); LinkedIn is the first: professional and helpful, "the way an expert explains something to a colleague", 500 to 1,300 characters, at most one emoji, 3 hashtags advised. No prompt names a platform: `ownWriting(platforms)` (`shared/rules/writing.ts`) reads the registry, and everything that handles a post's texts asks there.
+- **Still one call.** The writer makes every platform's options in the same request. The line of such a platform carries its length, its paragraphs and its tone, and one more rule in the system prompt says that this comes before "one to three short sentences" and before the brand's usual liveliness, that the text is written for that platform from the start and never as a longer copy of another one's, and that **a longer text needs no more facts** (with few facts it stays at the short end). Every fact, price, offer, word and call-to-action rule stays. Its answer's body is described as two to four short paragraphs; code keeps the empty lines when the model put only one break (`agents/text.ts`). Output room grows with the length asked (`captionMaxTokens`).
+- **Prompt versions.** The rule goes out only when such a platform is on the post, under versions of their own. The requests of every other post are byte for byte what they were (tested against the recorded runs).
+
+| Prompt | Shop | Software |
+|---|---|---|
+| Captions (with the reach playbook) | `caption-13` (`caption-14`) | `caption-15` (`caption-16`) |
+| Rewrite (an edit of that platform's text) | `rewrite-7` | `rewrite-8` |
+| Reviewer (when it judges one of its texts) | `review-5` | `review-6` |
+
+- **Reviewer.** Its tone check judges such a text by that platform's way together with the brand's tone: longer, calmer or more professional than usual is right there; chatty, slangy or shouting is a warning. The rule is given only when one of its captions is judged, so verdicts of the other captions, and their memo, stay the same whatever else is on the post.
+- **Gate.** No new check: caption length, hashtags (`hashtagsAdvised`), the hook before the fold (140 characters) and the photo and video lines come from the manifest as for the others.
+- **An edit keeps to it.** "Shorter", "friendlier", a custom change or a translation of a text that belongs to exactly this one platform uses `rewrite-7`/`-8` (`services/ai.ts` `textEditResult`; the way is part of the cache key).
+- **Telegram and the app's chat** (`telegram/handle.ts`, `chat.ts`, the demo's `mocks/api/approvals.ts`): the platform's text is another one than the text the chat shows, so
+  - a preview shows it too, under "The text for LinkedIn:"; when both are too long for a Telegram message the texts are cut at a word and the time, quality and warning lines stay, with a link "Open in the app";
+  - a typed change ("make it shorter", a request in your own words) is made **on each text by itself**, never by copying the shown one over; the reply shows every changed text;
+  - **Undo** gives each version back its own text (`undoTexts` / `undoneTexts`). A change typed for the usual platforms still goes to all of them, as before.
+- **Simple version (AI off, capped or failing)**: `simpleOptions` leads with the calm option and leaves the livelier one with an emoji out; it adds nothing it doesn't know, so it is shorter than the AI's.
+- **Which platforms a plan is for**: `workPlatforms` (LinkedIn only while it is connected). The strategy agent plans formats the standard platforms take; LinkedIn joins every post it can take, a Reel as an ordinary video, never a story (`fitPlatforms`). A business whose only account is on LinkedIn gets a plan of texts, photos, carousels and videos.
+- **Not covered**: comment replies there use the same prompt as everywhere (short answers suit it); no trend or insights reads on LinkedIn, so no signals from it; hashtags follow the same rules (up to the number the manifest advises). **No real-AI run of `caption-13`…`-16`, `rewrite-7`/`-8`, `review-5`/`-6` yet** (the browser test does it).

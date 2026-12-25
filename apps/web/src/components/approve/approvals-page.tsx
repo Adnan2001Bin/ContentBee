@@ -27,7 +27,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { EmptyState, ErrorState } from "@/components/ui/states";
 import { api } from "@/lib/api";
 import { inInbox, timePassed } from "@/lib/approvals";
-import { useAccounts, useCampaigns, useCan, useProducts, useRegionFmt, useWorkspace } from "@/lib/api/hooks";
+import { useAccounts, useCampaigns, useCan, useProducts, useRegionFmt, useWorkPlatforms, useWorkspace } from "@/lib/api/hooks";
 import { workspaceLabel } from "@contentbee/shared/rules/initials";
 import { inSentence, type RegionFmt } from "@contentbee/shared/rules/region";
 import { approvalTimePassed, waitingForApproval } from "@contentbee/shared/rules/posts";
@@ -77,6 +77,7 @@ export function ApprovalsPage() {
   // A3 fixes: a post that still needs a person (waiting, or changes asked) stays in its tab even when its time has
   // passed, marked "Time passed"; it asks for a new time instead of an approval. Other past posts are history.
   const all = (posts.data ?? []).filter((p) => inInbox(p, fmt?.today ?? ""));
+  const platforms = useWorkPlatforms({ seen: all.flatMap((p) => p.platforms) });
   const list = all.filter((p) => inFilter(p, filter) && (!pf || p.platforms.includes(pf)));
   const waiting = all.filter(waitingForApproval).length;
   const changes = all.filter((p) => inFilter(p, "changes")).length;
@@ -138,7 +139,7 @@ export function ApprovalsPage() {
               ]} />
               <div className="flex flex-wrap gap-1.5" role="group" aria-label="Platform">
                 <Chip selected={!pf} onClick={() => setPf("")}>All</Chip>
-                {registry.enabled().map((m) => <Chip key={m.id} selected={pf === m.id} onClick={() => setPf(pf === m.id ? "" : m.id)}><PlatformIcon id={m.id} />{m.name}</Chip>)}
+                {platforms.map((m) => <Chip key={m.id} selected={pf === m.id} onClick={() => setPf(pf === m.id ? "" : m.id)}><PlatformIcon id={m.id} />{m.name}</Chip>)}
               </div>
             </div>
             {selectable.length > 0 && (

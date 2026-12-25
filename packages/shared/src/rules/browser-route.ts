@@ -2,9 +2,9 @@
    engine's four error classes, which codes make a post wait for a browser, the daily metric windows, and the
    numbers the page showed mapped to the metrics tables. The engine, the API and the mock all use these. */
 import { registry } from "../platforms/registry";
-import type { PlatformId, PublishErrorClass, PublishRoute } from "../platforms/types";
+import type { AccountType, PlatformId, PlatformManifest, PublishErrorClass, PublishRoute } from "../platforms/types";
 import type { TelegramButton } from "../types";
-import { ONLINE_MS, versionAtLeast, type ErrorCode, type MetricsData } from "./browser-protocol";
+import { extensionKnows, ONLINE_MS, versionAtLeast, type ErrorCode, type MetricsData } from "./browser-protocol";
 import { browserTexts, fill } from "./browser-texts";
 
 /** The route a workspace publishes through: its own setting, else the server's default. */
@@ -12,11 +12,47 @@ export function routeOf(setting: string | null | undefined, serverDefault: Publi
   return setting === "api" || setting === "browser" ? setting : serverDefault;
 }
 
-/** The route a platform actually uses in a workspace: the browser route only for plug-ins that have it. */
+const routesOf = (m: Pick<PlatformManifest, "routes">): readonly PublishRoute[] => m.routes ?? ["api"];
+
+/** The route a platform actually uses in a workspace: the workspace's when the plug-in has it, else the plug-in's own
+ *  first one (the official API for most; (LI1) the browser for a platform whose only route it is, whatever the
+ *  workspace chose for the others). */
 export function platformRoute(platform: string, workspaceRoute: PublishRoute): PublishRoute {
-  if (workspaceRoute !== "browser" || !registry.has(platform)) return "api";
-  return (registry.manifest(platform as PlatformId).routes ?? ["api"]).includes("browser") ? "browser" : "api";
+  if (!registry.has(platform)) return "api";
+  const routes = routesOf(registry.manifest(platform as PlatformId));
+  return routes.includes(workspaceRoute) ? workspaceRoute : (routes[0] ?? "api");
 }
+
+/** (LI1) A platform connected only through the person's own browser: there is no official login to send them to. */
+export const browserOnly = (m: Pick<PlatformManifest, "routes">): boolean => !routesOf(m).includes("api");
+
+/** (LI1) A platform whose own risk notice must be accepted before anything opens it in the browser. */
+export const needsNotice = (platform: string): boolean => registry.has(platform) && !!registry.manifest(platform as PlatformId).browser?.notice;
+
+/** (LI1) What a workspace accepted: the general notice about posting from the browser (when), and the platforms' own ones. */
+export type AcceptedNotices = { browserAckAt?: Date | string | null; platformNotices: Readonly<Record<string, unknown>> };
+
+/** (LI1) Whether the notice that covers a platform was accepted: its own one when it has one, else the general one. One
+ *  never stands for the other. Before that nothing opens the platform in a browser, lists an account of it or links one. */
+export const noticeAccepted = (platform: string, w: AcceptedNotices | null | undefined): boolean => !!w && !!(needsNotice(platform) ? w.platformNotices[platform] : w.browserAckAt);
+
+/** (LI1) Whether a browser may look at a platform by itself for a workspace (when it connects, or "Find my Pages and
+ *  accounts"): its notice was accepted, and one with a notice of its own only while an account of it is connected. */
+export const mayLookAt = (platform: string, w: AcceptedNotices & { connected: readonly string[] }): boolean => noticeAccepted(platform, w) && (!needsNotice(platform) || w.connected.includes(platform));
+
+/** (LI1) The platforms a browser may look at by itself for its workspaces; only what this extension version knows. */
+export function scannable(workspaces: readonly (AcceptedNotices & { connected: readonly string[] })[], version: string): PlatformId[] {
+  return browserPlatforms().filter((p) => extensionKnows(p, version) && workspaces.some((w) => mayLookAt(p, w)));
+}
+
+/** (LI1) What a linked account is called ("Company Page", "Personal profile"), from the manifest. */
+export const accountLabelFor = (m: Pick<PlatformManifest, "accountLabel" | "accountLabels">, type?: AccountType | null): string => (type && m.accountLabels?.[type]) || m.accountLabel;
+
+const nameList = (ids: PlatformId[], lang?: string | null) => new Intl.ListFormat(lang ?? "en", { type: "conjunction" }).format(ids.map((id) => registry.manifest(id).name));
+/** (LI1) The platforms the general browser notice is about: the ones without a notice of their own. */
+export const riskPlatformNames = (lang?: string | null) => nameList(browserPlatforms().filter((p) => !needsNotice(p)), lang);
+/** (LI1) Every platform the extension can work on, by name (the privacy page). */
+export const browserPlatformNames = (lang?: string | null) => nameList(browserPlatforms(), lang);
 
 /** Platforms with a browser route, in display order (from the registry). */
 export function browserPlatforms(): PlatformId[] {

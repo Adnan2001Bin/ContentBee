@@ -1,7 +1,8 @@
 /* (X1) Every customer-facing sentence of the browser route (Accounts page, install guide, risk notice, privacy page,
    job errors in the queue and on Telegram), by interface language. English is the only interface language today; a new
    language adds its own entry here and `browserTexts` picks it (falls back to English). Placeholders: {platform} =
-   the platform's registry name, {account} = the account's name, {min} = a version, {n} = a count. */
+   the platform's registry name, {platforms} = a list of registry names (browser-route.ts `riskPlatformNames`,
+   `browserPlatformNames`), {account} = the account's name, {min} = a version, {n} = a count. No platform is named here. */
 
 export type BrowserTexts = {
   routeTitle: string;
@@ -14,6 +15,38 @@ export type BrowserTexts = {
   riskBody: string[];
   riskCheckbox: string;
   riskConfirm: string;
+  /** (LI1) The notice shown when someone connects a platform whose rules need their own notice (manifest
+   *  `browser.notice`), before anything opens that platform; and the steps of connecting it through the browser. */
+  notice: { title: string; body: string[]; rules: string; checkbox: string; confirm: string; decline: string };
+  connect: {
+    title: string;
+    /** The card of a platform that has no official login here. */
+    viaBrowser: string;
+    pairTitle: string;
+    pairBody: string;
+    offlineTitle: string;
+    offlineBody: string;
+    updateTitle: string;
+    updateBody: string;
+    lookTitle: string;
+    lookBody: string;
+    look: string;
+    lookAgain: string;
+    looking: string;
+    /** A look that ended without an account: `loggedOut`, `nothing` (it looked and found none), an error code, or
+     *  `other` (any other code). */
+    failed: Record<string, string> & { loggedOut: string; nothing: string; other: string };
+    pickTitle: string;
+    pickBody: string;
+    pick: string;
+    done: string;
+    anotherBrowser: string;
+  };
+  /** (LI1) Under the route setting, when an account is linked on a platform that only goes through the browser. */
+  alwaysBrowser: string;
+  /** (LI1) A browser was paired for a platform with a notice of its own, and the general notice is still to be read. */
+  riskFirst: string;
+  riskOpen: string;
   connectTitle: string;
   connectIntro: string;
   installSteps: { title: string; body: string; image: string }[];
@@ -71,13 +104,59 @@ const en: BrowserTexts = {
   riskTitle: "Before you post from your browser",
   riskBody: [
     "The ContentBee extension posts for you in your own browser, as if you clicked the buttons yourself.",
-    "Facebook and Instagram don't allow automated posting from a browser in their rules. They can limit or block an account that does it. We post slowly and only a few times a day to keep that risk low, but we can't remove it.",
+    "{platforms} don't allow automated posting from a browser in their rules. They can limit or block an account that does it. We post slowly and only a few times a day to keep that risk low, but we can't remove it.",
     "Posts only go out while your computer is on and Chrome or Brave runs with the extension. About an hour before a post we tell you if no browser is online; if it still can't go out, it waits and then asks you: post now, move it to the next good time, or skip it.",
-    "When Facebook or Instagram change their pages, posting can stop until we update the extension. ContentBee then stops and tells you; it never guesses.",
+    "When a platform changes its pages, posting can stop until we update the extension. ContentBee then stops and tells you; it never guesses.",
     "The extension never reads or sends your passwords or cookies. It sends ContentBee only the link of each post, its numbers and short error messages.",
   ],
   riskCheckbox: "I understand the risks and want ContentBee to post from my browser.",
   riskConfirm: "Post from my browser",
+  notice: {
+    title: "Before you connect {platform}",
+    body: [
+      "ContentBee works with {platform} through your own Chrome or Brave, where you are already logged in, as if you clicked the buttons yourself. It never asks for your password and never reads your cookies or private messages.",
+      "{platform}'s rules don't allow tools or browser extensions that automate activity, and this is one. {platform} can limit or close an account that uses one.",
+      "We keep that risk low, but we can't remove it. ContentBee posts only what you approved or scheduled, a few times a day at most, slowly and one thing at a time. It reads only the accounts you can post as and the results and comments of your own posts, and it stops as soon as {platform} shows a warning.",
+      "It's your choice. Everything else in ContentBee works without {platform}, and you can disconnect it at any time.",
+    ],
+    rules: "Read {platform}'s rule",
+    checkbox: "I understand the risk and want ContentBee to use {platform} from my browser.",
+    confirm: "Continue",
+    decline: "Not now",
+  },
+  connect: {
+    title: "Connect {platform}",
+    viaBrowser: "Connects through your own browser. Never your password.",
+    pairTitle: "First connect your browser",
+    pairBody: "ContentBee posts to {platform} from your own Chrome or Brave. Install the ContentBee extension there and pair it with a code.",
+    offlineTitle: "Open your browser",
+    offlineBody: "Your browser with the ContentBee extension isn't online. Open Chrome or Brave on that computer; this step goes on by itself.",
+    updateTitle: "Update the extension",
+    updateBody: "The ContentBee extension in your browser is too old for {platform}. Update it to version {min} or newer; this step goes on by itself.",
+    lookTitle: "Log in to {platform}",
+    lookBody: "In the browser with the ContentBee extension, log in to {platform} as the person who will post. Then look for the accounts you can post as. A window opens there for a few seconds.",
+    look: "Find my accounts",
+    lookAgain: "Look again",
+    looking: "Looking in your browser…",
+    failed: {
+      loggedOut: "You're logged out of {platform} in that browser. Log in there, then look again.",
+      nothing: "No account was found. Make sure you are logged in to {platform} in that browser as someone who manages the account, then look again.",
+      blocked_by_platform: "{platform} asked for a security check in that browser. Finish it there, then look again.",
+      unsupported_language: "The ContentBee extension only knows {platform} in English for now. Switch {platform}'s language to English, then look again.",
+      ui_changed: "{platform}'s page looked different from what ContentBee knows, so the extension stopped. We need to update it; please try again later.",
+      busy: "That browser was busy with another job. Look again in a minute.",
+      paused: "Posting is paused in the ContentBee extension. Resume it there, then look again.",
+      other: "The look didn't finish. Keep the browser open, then look again.",
+    },
+    pickTitle: "Where should ContentBee post?",
+    pickBody: "Pick one. You can change it later in Settings → Accounts.",
+    pick: "Post here",
+    done: "Approved posts for {platform} go out from your browser at their time.",
+    anotherBrowser: "Connect another browser",
+  },
+  alwaysBrowser: "Posts for {platforms} always go out from your own browser.",
+  riskFirst: "To post to {platforms} from your browser too, read the notice about that first.",
+  riskOpen: "Read the notice",
   connectTitle: "Connect your browser",
   connectIntro: "Install the ContentBee extension in Chrome or Brave on a computer that is often on, then pair it with a code.",
   installSteps: [
@@ -127,12 +206,13 @@ const en: BrowserTexts = {
   fromPage: "from the page",
   privacyTitle: "ContentBee browser extension: privacy",
   privacy: [
-    "What it does: the ContentBee extension posts the posts you approved in ContentBee to your Facebook Page and Instagram account from your own browser, and reads the public numbers of those posts (views or reach, likes, comments, shares where the page shows them).",
-    "What it reads: only the Facebook and Instagram pages it opens itself for a ContentBee job, and the list of Pages and accounts you can post to.",
+    "What it does: the ContentBee extension posts the posts you approved in ContentBee to the accounts you linked on {platforms} from your own browser, and reads the numbers of those posts (views or reach, likes, comments, shares where the page shows them).",
+    "What it reads: only the {platforms} pages it opens itself for a ContentBee job, and the list of Pages, accounts and profiles you can post as. It opens a platform with its own notice only after you accepted that notice.",
     "Trend reading (only if you turn it on): a few times a day, slowly, it opens the public hashtag pages, Explore and competitors you picked in a background window, scrolls them and reads the top posts' visible numbers and a short part of their public caption. It never clicks, types, likes, follows or comments there, and it stops at once if the platform shows a check, a warning or a login page.",
     "Insights reading (only if you turn it on): about every two days, slowly and in the same way, it opens your own Page's or account's insights pages, your own profile and a few of your own posts, and reads only the totals they show about your own account: reach, followers, when your followers are online, content types and your top posts. Never anything about one follower.",
-    "What it sends to ContentBee: the link and id of each post it made, the numbers it read, the names, ids and pictures of your Pages and accounts, for trend reading each top post's link, format, numbers, a caption snippet of at most 150 characters without @mentions, its hashtags and sound name, for insights reading your own account's totals, hourly online scores, content-type shares and your own top posts' links and numbers, the extension's version and your browser's name, and short error messages.",
-    "What it never sends: your passwords, cookies, messages, other people's data (never who liked or commented), screenshots or the content of any page.",
+    "Comment replies (only if you turn the comment helper on): every few hours, slowly, it opens a few of your own recent posts and reads their new comments: the text and the commenter's display name. It types a reply only after you approved that reply, and only as the account you linked.",
+    "What it sends to ContentBee: the link and id of each post it made, the numbers it read, the names, ids and pictures of your Pages and accounts, for trend reading each top post's link, format, numbers, a caption snippet of at most 150 characters without @mentions, its hashtags and sound name, for comment replies the comments' text and display names, for insights reading your own account's totals, hourly online scores, content-type shares and your own top posts' links and numbers, the extension's version and your browser's name, and short error messages.",
+    "What it never sends: your passwords, cookies, messages, who liked a post, other people's profiles, screenshots or the content of any page.",
     "Where it goes: only to ContentBee's own server, over an encrypted connection. We don't sell or share it.",
     "How to stop: press “Disconnect this browser” in ContentBee (Settings → Accounts) or in the extension, then remove the extension from your browser.",
   ],
@@ -150,6 +230,7 @@ const en: BrowserTexts = {
     media_unsupported: "{platform} didn't accept this file in your browser. Try another photo or video.",
     unsupported_format: "The ContentBee extension can't post this kind of post on {platform} yet. Post it yourself or change the format.",
     unsupported_language: "The ContentBee extension only knows {platform} in English for now. Switch {platform}'s language to English, then press Retry.",
+    limited_audience: "{platform} is set to show new posts to a limited group only, so nothing was posted. Open {platform}, start a post and set who can see it to everyone, then press Retry.",
     blocked_by_platform: "{platform} asked for a security check or blocked the action. Open {platform} in your browser, finish it, then press Retry.",
     daily_cap: "Today's posting limit for this account in your browser is reached. It goes out when there's room.",
     paused: "Posting is paused in the ContentBee extension. Resume it there, then press Retry.",

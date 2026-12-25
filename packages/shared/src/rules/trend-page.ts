@@ -15,7 +15,7 @@ export function normalizeHashtag(raw: string): string {
 /** What a page shows that means "stop now" (checked by the extension's drivers before and after every page). Lower case,
  *  English platform UI (the drivers stop on other languages anyway). */
 export const STOP_SIGNS = {
-  urls: [/\/challenge\//, /\/checkpoint\//, /\/accounts\/suspended/, /\/accounts\/login/, /\/login\/?(\?|$)/, /\/login\.php/, /\/two_factor/, /\/disabled\//],
+  urls: [/\/challenge\//, /\/checkpoint\//, /\/accounts\/suspended/, /\/accounts\/login/, /\/login\/?(\?|$)/, /\/login\.php/, /\/uas\/login/, /\/authwall/, /\/two_factor/, /\/disabled\//],
   texts: [
     "try again later",
     "we restrict certain activity",
@@ -36,6 +36,11 @@ export const STOP_SIGNS = {
     "log in to see photos and videos",
     "log in to continue",
     "you must log in to continue",
+    // (LI1)
+    "quick security check",
+    "account has been restricted",
+    "temporarily restricted your account",
+    "access to your account has been",
   ],
 } as const;
 

@@ -1,4 +1,6 @@
-/* (R4: also comment reads and approved replies, from 1.0.23; replies only from 1.0.24, fix round 1.)
+/* (LI1: a platform added later is only named to extensions that know it, and one with its own risk notice is only
+   opened for a workspace that accepted it.)
+   (R4: also comment reads and approved replies, from 1.0.23; replies only from 1.0.24, fix round 1.)
    (X1) The browser route's socket gateway: the ContentBee extensions connect here (WSS in production), say hello with
    their device token, and get browser jobs one at a time. Postgres holds every job (browser_jobs); this gateway only
    hands pending ones to an online browser that may take them and writes back the answers. A job is woken at once by
@@ -12,11 +14,12 @@ import type { FastifyBaseLogger } from "fastify";
 import type { WebSocket } from "ws";
 import type { Redis } from "ioredis";
 import type { BrowserRouteConfig } from "@contentbee/config";
-import { auditRepo, browserRepo, withSystem, withWorkspace, type Db } from "@contentbee/db";
+import { auditRepo, browserRepo, withSystem, withWorkspace, type Db, type SystemTx } from "@contentbee/db";
 import { BROWSER_TIMEOUT_MS, browserHousekeeping, commentsHousekeeping, dispatchReplies, replyAnswer, sha256, trendAnswer, trendTick, wakeBrowserWaiting, type Engine } from "@contentbee/engine";
 import { registry } from "@contentbee/shared/platforms/registry";
 import type { PlatformId } from "@contentbee/shared/platforms/types";
-import { CLOSE, COMMENTS_MIN_VERSION, REPLY_MIN_VERSION, HEARTBEAT_MS, INSIGHTS_MIN_VERSION, PROTOCOL_VERSION, parseClient, parseResult, TRENDS_MIN_VERSION, versionAtLeast, type ClientMsg, type JobBody, type ServerMsg } from "@contentbee/shared/rules/browser-protocol";
+import { CLOSE, COMMENTS_MIN_VERSION, extensionKnows, REPLY_MIN_VERSION, HEARTBEAT_MS, INSIGHTS_MIN_VERSION, PROTOCOL_VERSION, parseClient, parseResult, TRENDS_MIN_VERSION, versionAtLeast, type BrowserPlatform, type ClientMsg, type JobBody, type ServerMsg } from "@contentbee/shared/rules/browser-protocol";
+import { noticeAccepted, scannable } from "@contentbee/shared/rules/browser-route";
 import { workspaceLabel } from "@contentbee/shared/rules/initials";
 import { targetTitle } from "@contentbee/shared/rules/trends";
 import { can } from "@contentbee/shared/rules/roles";
@@ -28,6 +31,9 @@ export const PREV_TOKEN_GRACE_MS = 10 * 60_000;
 const HELLO_MS = 10_000;
 /** A device's account list older than this is asked for again when it connects. */
 const SCAN_AGE_MS = 12 * 3600_000;
+/** (LI1) At most this many account looks of one kind per browser and minute (a person who logs in and looks again at
+ *  once gets a fresh look, never two at the same time). */
+const SCANS_PER_MINUTE = 3;
 
 type Conn = {
   deviceId: string;
@@ -187,8 +193,9 @@ export class BrowserGateway {
     this.welcome(conn);
     this.d.log.info({ deviceId: device.id, workspaces: workspaces.length, ext: m.ext.version }, "browser connected");
 
-    // What can this browser post to? Asked when it never said or said long ago.
-    if (!device.accountsAt || now.getTime() - new Date(device.accountsAt).getTime() > SCAN_AGE_MS) await this.scan(device.id, workspaces[0].workspaceId).catch(() => {});
+    // What can this browser post to? Asked when it never said or said long ago, (LI1) only where it may look by itself.
+    if (!device.accountsAt || now.getTime() - new Date(device.accountsAt).getTime() > SCAN_AGE_MS)
+      await this.scan(device.id, workspaces[0].workspaceId, await withSystem(this.d.db, (s) => this.mayLook(s, conn))).catch(() => {});
     await this.resume(conn);
     // (R1 catch-up) trend reads missed while no browser was online: the planner may start the next one now (still paced)
     if (versionAtLeast(m.ext.version, TRENDS_MIN_VERSION)) await trendTick(this.d.engine, workspaces.map((w) => w.workspaceId)).catch((err) => this.d.log.warn({ err }, "browser gateway: trend planner failed"));
@@ -229,24 +236,37 @@ export class BrowserGateway {
     }
   }
 
+  /** (LI1) Where this browser may look by itself: its workspaces' accepted notices decide (rules/browser-route.ts). */
+  private async mayLook(s: SystemTx, conn: Pick<Conn, "workspaces" | "ext">): Promise<PlatformId[]> {
+    return scannable(await browserRepo.lookRights(s, conn.workspaces.map((w) => w.workspaceId)), conn.ext);
+  }
+
   /** The device's workspaces whose pairing member is still active and may edit there. */
   private async liveWorkspaces(deviceId: string) {
     const all = await withSystem(this.d.db, (s) => browserRepo.deviceWorkspaces(s, deviceId));
     return all.filter((w) => w.memberStatus === "active" && can(w.role as Role, "edit"));
   }
 
-  /** Asks one device for its Pages and accounts (a listAccounts job pinned to it). */
-  async scan(deviceId: string, workspaceId: string): Promise<boolean> {
-    const platforms = registry
-      .list({ statuses: ["enabled", "beta"] })
-      .filter((m) => (m.routes ?? []).includes("browser"))
-      .map((m) => m.id) as JobBody extends never ? never : ("facebook" | "instagram")[];
+  /** Asks one device for its Pages and accounts on these platforms (a listAccounts job pinned to it). The caller says
+   *  which ones the workspace may open (rules/browser-route.ts `scannable`). A look that is still running is reused. */
+  async scan(deviceId: string, workspaceId: string, platforms: PlatformId[]): Promise<boolean> {
     if (!platforms.length) return false;
     const now = this.now();
-    const key = `scan:${deviceId}:${Math.floor(now.getTime() / 60_000)}`;
-    await withWorkspace(this.d.db, workspaceId, (s) =>
-      browserRepo.createJob(s, { kind: "listAccounts", key, deviceId, body: { kind: "listAccounts", platforms }, expiresAt: new Date(now.getTime() + BROWSER_TIMEOUT_MS.listAccounts) }),
-    );
+    const base = `scan:${deviceId}:${platforms.join("+")}:${Math.floor(now.getTime() / 60_000)}`;
+    await withWorkspace(this.d.db, workspaceId, async (s) => {
+      for (let k = 0; k < SCANS_PER_MINUTE; k++) {
+        const made = await browserRepo.createJob(s, {
+          kind: "listAccounts",
+          key: k ? `${base}:r${k}` : base,
+          deviceId,
+          // one platform: the Accounts page can follow this look by it
+          platform: platforms.length === 1 ? platforms[0] : null,
+          body: { kind: "listAccounts", platforms: platforms as BrowserPlatform[] } satisfies JobBody,
+          expiresAt: new Date(now.getTime() + BROWSER_TIMEOUT_MS.listAccounts),
+        });
+        if (made.fresh || made.row.state === "pending" || made.row.state === "sent") return;
+      }
+    });
     void this.dispatch();
     return true;
   }
@@ -254,6 +274,11 @@ export class BrowserGateway {
   /** The connected devices of a workspace (for "scan" from the Accounts page). */
   connectedIn(workspaceId: string): string[] {
     return [...this.conns.values()].filter((c) => c.workspaces.some((w) => w.workspaceId === workspaceId)).map((c) => c.deviceId);
+  }
+
+  /** (LI1) The extension version a connected device said hello with. */
+  versionOf(deviceId: string): string {
+    return this.conns.get(deviceId)?.ext ?? "0.0.0";
   }
 
   /** A workspace disconnected a device (or a member changed): re-read its workspaces; none left → revoked. */
@@ -314,7 +339,16 @@ export class BrowserGateway {
           const r = await browserRepo.finishJob(s, job.id, conn.deviceId, { state: "done", result: data, now });
           if (r && job.kind === "listAccounts") {
             const d = data as { accounts: browserRepo.DeviceAccount[]; loggedIn: Record<string, boolean> };
-            await browserRepo.setDeviceAccounts(s, conn.deviceId, d.accounts, d.loggedIn, now);
+            // (LI1) only what was asked for; a look at some platforms keeps what is known of the others
+            const scanned = (job.body as { platforms: string[] }).platforms;
+            await browserRepo.setDeviceAccounts(
+              s,
+              conn.deviceId,
+              d.accounts.filter((a) => scanned.includes(a.platform)),
+              Object.fromEntries(Object.entries(d.loggedIn).filter(([p]) => scanned.includes(p))),
+              now,
+              { scanned, full: (await this.mayLook(s, conn)).every((p) => scanned.includes(p)) },
+            );
           }
           return r;
         });
@@ -367,15 +401,21 @@ export class BrowserGateway {
       if (live.length) conn.workspaces = live;
     }
     const ids = conn.workspaces.map((w) => w.workspaceId);
-    const { pending, paused } = await withSystem(this.d.db, async (s) => ({ pending: await browserRepo.pendingFor(s, ids, conn.deviceId, now), paused: await browserRepo.pausedAmong(s, ids) }));
-    for (const w of conn.workspaces) w.paused = paused.has(w.workspaceId);
+    const { pending, consents } = await withSystem(this.d.db, async (s) => ({ pending: await browserRepo.pendingFor(s, ids, conn.deviceId, now), consents: await browserRepo.consents(s, ids) }));
+    const paused = (ws: string) => !!consents.get(ws)?.paused;
+    for (const w of conn.workspaces) w.paused = paused(w.workspaceId);
     const always = (kind: string) => kind === "listAccounts" || kind === "ping";
     // (R1) trend reads only to extensions that know them
     // (R2) insights reads only to 1.0.21+
     // (R4) comment reads only to 1.0.23+, approved replies only to 1.0.24+ (fix round 1: replies as the Page)
     const knows = (kind: string) => (kind === "readTrends" ? versionAtLeast(conn.ext, TRENDS_MIN_VERSION) : kind === "readInsights" ? versionAtLeast(conn.ext, INSIGHTS_MIN_VERSION) : kind === "readComments" ? versionAtLeast(conn.ext, COMMENTS_MIN_VERSION) : kind === "postReply" ? versionAtLeast(conn.ext, REPLY_MIN_VERSION) : true);
+    // (LI1) nor any job that names a platform the extension doesn't know (it would refuse the whole message)
+    const knowsPlatforms = (j: browserRepo.JobRow) => [j.platform, ...(j.kind === "listAccounts" ? (j.body as { platforms: string[] }).platforms : [])].every((p) => extensionKnows(p, conn.ext));
+    // and nothing works on a platform before its workspace accepted the notice that covers it (a look was asked for only
+    // where it may go)
+    const covered = (j: browserRepo.JobRow) => j.kind === "listAccounts" || !j.platform || noticeAccepted(j.platform, consents.get(j.workspaceId));
     // The kill switch and a workspace's pause stop posting and reading; account scans and pings still work.
-    const next = pending.find((j) => knows(j.kind) && (always(j.kind) || (this.d.config.enabled && !paused.has(j.workspaceId))));
+    const next = pending.find((j) => knows(j.kind) && knowsPlatforms(j) && covered(j) && (always(j.kind) || (this.d.config.enabled && !paused(j.workspaceId))));
     if (!next) return;
     const claimed = await withSystem(this.d.db, (s) => browserRepo.claimJob(s, next.id, conn.deviceId, now));
     if (!claimed) return;

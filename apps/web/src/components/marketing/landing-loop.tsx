@@ -24,7 +24,7 @@ const MIX_COLORS = ["var(--brand)", "var(--ai)", "var(--info)", "var(--teal)", "
 const STEPS: Step[] = [
   {
     t: "Set up",
-    d: () => "Tell ContentBee about your shop, your tone and your products. Connect your Page with the official login. About 6 minutes.",
+    d: () => "Tell ContentBee about your shop, your tone and your products. Connect your accounts without giving us a password. About 6 minutes.",
     url: "brand",
     body: (s) => {
       const ws = s.workspace;
@@ -80,7 +80,7 @@ const STEPS: Step[] = [
           </div>
           <div className="mt-auto flex items-center gap-2 text-sm text-muted-foreground">
             <PlatformStack ids={registry.enabled().map((p) => p.id)} />
-            Connected with the official login · we never see your password
+            Connected · we never see your password
           </div>
         </>
       );
@@ -217,7 +217,7 @@ const STEPS: Step[] = [
   },
   {
     t: "Publish",
-    d: () => "Approved posts go out on time through the official APIs. If something fails, it retries and tells you why, in plain words.",
+    d: () => "Approved posts go out on time. If something fails, it retries and tells you why, in plain words.",
     url: "queue",
     body: (s) => {
       const f = fmt(s.workspace);

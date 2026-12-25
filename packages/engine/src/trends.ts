@@ -15,7 +15,7 @@ import type { PlatformId } from "@contentbee/shared/platforms/types";
 import { COMMENTS_MIN_VERSION, INSIGHTS_MIN_VERSION, parseResult, TRENDS_MIN_VERSION, versionAtLeast, type JobBody } from "@contentbee/shared/rules/browser-protocol";
 import { commentsStopNoticeText } from "@contentbee/shared/rules/comments";
 import { insightsStopNoticeText } from "@contentbee/shared/rules/insights";
-import { deviceOnline } from "@contentbee/shared/rules/browser-route";
+import { deviceOnline, noticeAccepted } from "@contentbee/shared/rules/browser-route";
 import { instantToWallTime, wallTimeToInstant } from "@contentbee/shared/rules/format";
 import { addDays } from "@contentbee/shared/rules/region";
 import { checkPicks, cleanTrendItem, hookOf, isTrendStop, jobGap, planNextRead, stopNoticeText, TREND_DEFAULTS, trendPace, trendTargets, type PlanResult, type PlanWait, type TrendPace, type TrendTarget } from "@contentbee/shared/rules/trends";
@@ -80,7 +80,9 @@ export async function trendState(e: Engine, s: ScopedTx): Promise<TrendState> {
   const devices = await browserRepo.devices(s);
   const cfg = e.browser?.config;
   const usable = cfg?.enabled && !w?.browserPaused;
-  const online = usable ? devices.filter((d) => deviceOnline(d, leaseNow) && versionAtLeast(d.extVersion || "0.0.0", TRENDS_MIN_VERSION)).map((d) => ({ id: d.id, loggedIn: (d.loggedIn ?? {}) as Record<string, boolean> })) : [];
+  // (LI1) and only with the notice that covers what it would open (a browser may be paired for another platform only)
+  const covered = targets.every((t) => noticeAccepted(t.platform, w));
+  const online = usable && covered ? devices.filter((d) => deviceOnline(d, leaseNow) && versionAtLeast(d.extVersion || "0.0.0", TRENDS_MIN_VERSION)).map((d) => ({ id: d.id, loggedIn: (d.loggedIn ?? {}) as Record<string, boolean> })) : [];
   const insightsOnline: OnlineDevice[] = usable
     ? devices
         .filter((d) => deviceOnline(d, leaseNow) && versionAtLeast(d.extVersion || "0.0.0", INSIGHTS_MIN_VERSION))

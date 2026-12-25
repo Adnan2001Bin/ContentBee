@@ -54,7 +54,7 @@ export function manifestFor(cfg, version, { store = false } = {}) {
     // background (R0, owner decision 2026-12-22): the browser starts at sign-in and keeps running with its windows
     // closed (when "Continue running background apps" is on), so posts go out without an open window.
     permissions: ["storage", "alarms", "scripting", "debugger", "background"],
-    host_permissions: ["https://*.facebook.com/*", "https://*.instagram.com/*", cfg.hostPermission],
+    host_permissions: ["https://*.facebook.com/*", "https://*.instagram.com/*", "https://*.linkedin.com/*", cfg.hostPermission],
     content_security_policy: { extension_pages: "script-src 'self'; object-src 'self'" },
   };
   if (cfg.publicKey && !store) m.key = cfg.publicKey;
