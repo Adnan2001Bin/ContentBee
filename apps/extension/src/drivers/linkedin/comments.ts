@@ -16,7 +16,7 @@ import { checkGone, controls, drawn, idTime, linksTo, lower, pictureName, same, 
 import { LINKEDIN, type LinkedInSelectors } from "./selectors";
 import { isProfile } from "./urls";
 
-export const DRIVER_VERSION = "linkedin.comments@1";
+export const DRIVER_VERSION = "linkedin.comments@3";
 
 /** On a page full of other people's words, only the page's dialogs and headings count as stop signs (a comment that
  *  says "security check" never stops anything); a login page or the platform's check URL stops at once. */
@@ -149,19 +149,42 @@ const ownPictures = (sel: LinkedInSelectors, account: Account) =>
 const isCommentBox = (sel: LinkedInSelectors, b: HTMLElement) => sel.replyBoxLabel.test(["aria-label", "aria-placeholder", "data-placeholder", "placeholder"].map((a) => b.getAttribute(a) ?? "").join(" "));
 /** The comment and reply boxes the page shows. */
 const boxes = (sel: LinkedInSelectors) => deepAll<HTMLElement>(sel.box).filter((b) => visible(b) && isCommentBox(sel, b));
-const switcher = (sel: LinkedInSelectors) => deepAll('button[aria-label], [role="button"][aria-label]').find((b) => visible(b) && sel.identitySwitch.aria!.test(squash(b.getAttribute("aria-label"))) && !b.closest(sel.dialog)) ?? null;
+/** The part of the page the reply is about: the whole page, or on a list of several posts (the Page's admin list) the
+ *  one post that holds the comment, so another post's box, switch or picture never counts. */
+let area: Element | null = null;
+const inArea = (el: Element) => !area || area.contains(el);
+const switchers = (sel: LinkedInSelectors) => deepAll('button[aria-label], [role="button"][aria-label]').filter((b) => visible(b) && sel.identitySwitch.aria!.test(squash(b.getAttribute("aria-label"))) && !b.closest(sel.dialog));
+const switcher = (sel: LinkedInSelectors) => switchers(sel).find(inArea) ?? null;
+/** The post around a comment: the nearest part of the page with its own comment box or "who comments" button. */
+function postAround(sel: LinkedInSelectors, comment: HTMLElement): Element | null {
+  const own = [...switchers(sel), ...boxes(sel).filter((b) => !b.closest(sel.comment))];
+  for (let up = comment.parentElement; up && up !== document.body; up = up.parentElement) if (own.some((x) => up.contains(x))) return up;
+  return null;
+}
+/** Words a picture or box gives that are no one's name ("View image" of a post's photo). */
+const NOT_A_NAME = /^(?:image|photo|picture|video|graphic|logo|gif)?$/i;
 
 /** The names the page gives for the one commenting: the picture next to a comment box and on the "who comments"
  *  button (never a picture in someone's comment). */
 function actingAs(sel: LinkedInSelectors, account: Account, only?: HTMLElement): Identity {
-  const places = only ? [formOf(sel, only)] : [...boxes(sel).filter((b) => !b.closest(sel.comment)).map((b) => formOf(sel, b)), switcher(sel)].filter((x): x is HTMLElement => !!x);
+  const own = only ? [only] : boxes(sel).filter((b) => !b.closest(sel.comment) && inArea(b));
+  const places = [...own.map((b) => formOf(sel, b)), ...(only ? [] : [switcher(sel)])].filter((x): x is HTMLElement => !!x);
   const names = new Set<string>();
   const pictures = ownPictures(sel, account);
+  // LinkedIn's own hint in the box: "Comment as SpreadBloom Test…"
+  for (const b of own) {
+    const hint = /\b(?:comment|reply)(?:ing)? as\s+(.+?)\s*(?:…|\.\.\.)?$/i.exec(squash(b.getAttribute("aria-placeholder") || b.getAttribute("data-placeholder") || b.getAttribute("placeholder")))?.[1];
+    if (hint && hint.length <= 80) names.add(hint);
+  }
   for (const img of places.flatMap((p) => [...p.querySelectorAll<HTMLImageElement>("img")])) {
+    // the linked account's own picture counts as it, whatever its name says: LinkedIn's admin list (2026-12) shows the
+    // Page's logo next to a reply box named after the commenter
+    if (pictures.has(pictureId(img.src))) {
+      names.add(account.name);
+      continue;
+    }
     const n = pictureName(sel, img.getAttribute("alt"));
-    // a picture without a name counts when it is the linked account's own picture
-    if (n && n.length <= 80) names.add(n);
-    else if (pictures.has(pictureId(img.src))) names.add(account.name);
+    if (n && n.length <= 80 && !NOT_A_NAME.test(n)) names.add(n);
   }
   const list = [...names];
   const mine = (n: string) => same(n, account.name);
@@ -213,6 +236,7 @@ async function ensureIdentity(sel: LinkedInSelectors, account: Account, ctx: Dri
 
 export async function reply(body: PostReplyBody, ctx: DriverCtx): Promise<StepResult> {
   const sel = commentsPage();
+  area = null;
   await openPost(sel, body.url, ctx);
   await ctx.pace();
   const want = prefixOf(body.reply, 30).toLowerCase();
@@ -225,6 +249,7 @@ export async function reply(body: PostReplyBody, ctx: DriverCtx): Promise<StepRe
   if (ours()) return { done: { found: true, ...(body.mode === "post" ? { repeated: true } : {}) } };
   if (body.mode === "check") return { done: { found: false } };
 
+  area = postAround(sel, target.el);
   await ensureIdentity(sel, body.account, ctx);
   ctx.progress("identity_ok");
   // the page may have drawn its comments again

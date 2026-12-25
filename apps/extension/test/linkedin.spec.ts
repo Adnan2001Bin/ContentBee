@@ -23,13 +23,13 @@ const HOUR = 3_600_000;
 
 type Posted = { text: string; actor: string; audience: string; media: { name?: string; type?: string; size?: number; isFile: boolean }[]; open: boolean; path: string; urn: string; activity: string; impressions?: string };
 const compose = { actor: "", actorPicture: undefined as string | undefined, audience: "Anyone", shadow: false, autoOpen: true, onlyCreate: false, picker: "page" as "page" | "hook", after: "link" as "link" | "words" | "silent" | "refused", draft: "" as "" | "text" | "photo", swallow: false, badFile: false, adminList: true };
-const postPage = { as: "Jane Doe", identities: ["Jane Doe", "Bee Bakery", "Hive Coffee"], switcher: true, actorParam: false, profilePost: false, namelessPicture: false, noSpace: false, stuck: false, replyDraft: false, swallow: false, numbers: "" };
+const postPage = { as: "Jane Doe", identities: ["Jane Doe", "Bee Bakery", "Hive Coffee"], switcher: true, actorParam: false, profilePost: false, namelessPicture: false, noSpace: false, stuck: false, replyDraft: false, swallow: false, wrongAlt: false, numbers: "" };
 const NUMBERS = '<button type="button" aria-label="1,234 reactions"><span>1,234</span></button> <button type="button" aria-label="37 comments on Bee Bakery’s post">37 comments</button> <button type="button" aria-label="5 reposts of Bee Bakery’s post">5 reposts</button>';
-const scenario = { compose: { ...compose }, post: { ...postPage, numbers: NUMBERS }, lang: "en", login: false, check: false, publicList: true, gone: false, stop: false, newHome: false, newPost: false };
+const scenario = { compose: { ...compose }, post: { ...postPage, numbers: NUMBERS }, lang: "en", login: false, check: false, publicList: true, gone: false, stop: false, newHome: false, newPost: false, replyList: false };
 const reset = () => {
   scenario.compose = { ...compose };
   scenario.post = { ...postPage, numbers: NUMBERS };
-  Object.assign(scenario, { lang: "en", login: false, check: false, publicList: true, gone: false, stop: false, newHome: false, newPost: false });
+  Object.assign(scenario, { lang: "en", login: false, check: false, publicList: true, gone: false, stop: false, newHome: false, newPost: false, replyList: false });
 };
 
 const posts: Posted[] = [];
@@ -86,12 +86,15 @@ async function answer(route: Route) {
   else if (/^\/in\/jane-doe\/recent-activity\/all\/$/.test(p) || /^\/company\/700100200\/posts\/$/.test(p)) file = "posts.html";
   else if (/^\/feed\/update\/urn:li:(activity|share):\d+\/$/.test(p)) file = scenario.gone ? "gone.html" : scenario.newPost ? "post-new.html" : "post.html";
   else if (/^\/analytics\/post-summary\//.test(p)) file = "analytics.html";
+  // (LI1 live test) a Page answers from its admin list of posts: here that list shows the own post with its comments
+  const replyList = scenario.replyList && p === "/company/700100200/admin/page-posts/published/";
+  if (replyList) file = "post.html";
   if (!file) {
     outside.push(url.href);
     return route.abort();
   }
   hits.push(p + url.search);
-  const urn = /urn:li:(?:activity|share):\d+/.exec(p)?.[0] ?? "";
+  const urn = /urn:li:(?:activity|share):\d+/.exec(replyList ? OWN_POST : p)?.[0] ?? "";
   // LinkedIn's lists know a post by another number than the link it gave after posting
   const listed = p.includes("/posts/") && !scenario.publicList ? [] : [...posts].reverse();
   const actor = scenario.compose.actor || (admin ? { "700100200": "Bee Bakery", "700100201": "Hive Coffee" }[admin[1]] : "Jane Doe");
@@ -107,6 +110,8 @@ async function answer(route: Route) {
     .replaceAll("{{REPLIES}}", () => inline(replies))
     .replaceAll("{{COMMENTS}}", () => inline(COMMENTS))
     .replaceAll("{{STOP}}", scenario.stop ? '<div role="dialog"><h2>Let\'s do a quick security check</h2></div>' : "");
+  // the admin list shows other posts too, with their own photo and comment box: they never count for who replies
+  if (replyList) body = body.replace("</body>", '<section class="other-post"><p>Another post</p><img alt="View image" src="https://media.licdn.com/dms/image/v2/OTHERPOST123/feedshare/0/1.jpg" width="40" height="40"><div contenteditable="true" role="textbox" aria-label="Text editor for creating content" data-placeholder="Comment as Jane Doe…" style="min-width:300px;min-height:24px"></div></section></body>');
   return route.fulfill({ status: 200, contentType: "text/html; charset=utf-8", body });
 }
 let composerJs = "";
@@ -381,7 +386,7 @@ test("a profile post's results: the others who reacted, impressions from its ana
 
 const OWN_POST = `https://www.linkedin.com/feed/update/urn:li:share:${idAt(Date.UTC(2026, 11, 24, 7))}/`;
 const commentsJob = (o: Record<string, unknown> = {}) => ({ jobId: jid(), key: jid(), body: { kind: "readComments" as const, platform: "linkedin" as const, account: PAGE, posts: [{ postId: "p1", url: OWN_POST }], maxPages: 1, pauseMs: { min: 2_000, max: 2_400 }, dailyPages: 30, ...o } });
-const replyJob = (key: string, o: Record<string, unknown> = {}) => ({ jobId: jid(), key, body: { kind: "postReply" as const, platform: "linkedin" as const, account: PAGE, url: OWN_POST, comment: { id: C.sam, author: "Sam Sample", start: "Do you deliver to the old town" }, reply: "Yes, every Sunday until noon.", mode: "post" as const, ...o } });
+const replyJob = (key: string, o: Record<string, unknown> = {}) => (scenario.replyList = true) && ({ jobId: jid(), key, body: { kind: "postReply" as const, platform: "linkedin" as const, account: PAGE, url: OWN_POST, comment: { id: C.sam, author: "Sam Sample", start: "Do you deliver to the old town" }, reply: "Yes, every Sunday until noon.", mode: "post" as const, ...o } });
 
 test("comments on the own post: number, name, words and time; the Page's own comment left out, an answered one marked, nothing else about people", async () => {
   replies.push({ id: idAt(Date.UTC(2026, 11, 24, 11), 3), to: C.bob, as: "Bee Bakery", text: "Thank you, Bob!", path: "" });
@@ -424,16 +429,24 @@ test("an approved reply goes out as the Page: the person's own identity is chang
   expect(replies.at(-1)).toMatchObject({ to: C.bob, as: "Bee Bakery" });
 });
 
-test("LinkedIn opens the post as the Page already: no identity change; a name without a space after it gets one", async () => {
+test("the Page's admin list of posts acts as the Page already: no identity change; a name without a space after it gets one", async () => {
   replies.splice(0);
   await sw.evaluate(() => chrome.storage.local.remove("cb.done"));
   scenario.post = { ...postPage, actorParam: true, noSpace: true };
   const from = hits.length;
   const j = replyJob("li-reply-4");
   expect(result(await server.run(j))).toEqual({ found: true });
-  expect(hits.slice(from)).toEqual([`${new URL(OWN_POST).pathname}?actorCompanyId=700100200`]);
+  expect(hits.slice(from)).toEqual(["/company/700100200/admin/page-posts/published/"]);
   expect(server.progressOf(j.jobId)).not.toContain("identity_chosen");
   expect(replies).toEqual([expect.objectContaining({ as: "Bee Bakery", text: "Sam Sample Yes, every Sunday until noon." })]);
+});
+
+test("(live test) the Page's own logo next to the reply box counts as the Page, even named after the commenter", async () => {
+  replies.splice(0);
+  await sw.evaluate(() => chrome.storage.local.remove("cb.done"));
+  scenario.post = { ...postPage, actorParam: true, wrongAlt: true };
+  expect(result(await server.run(replyJob("li-reply-wrong-alt")))).toEqual({ found: true });
+  expect(replies).toEqual([expect.objectContaining({ to: C.sam, as: "Bee Bakery" })]);
 });
 
 test("pictures without a name: the Page is told by its own logo; the person's picture is not enough", async () => {

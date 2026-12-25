@@ -50,7 +50,9 @@ const PLANS: Record<BrowserPlatform, Plan> = {
   // (LI1) a Company Page posts from its admin view, a profile from the home page; no trend or insights reads
   linkedin: {
     publish: (b) => (b.mode === "check" ? { url: postListUrls(b.account)[0], action: "latest", data: { mode: "check", since: null, i: 0, look: 1 } } : { url: linkedinComposer(b.account), action: "publish" }),
-    reply: (b) => ({ url: asPage(b.url, b.account), action: "reply" }),
+    // a Page answers from its admin list of posts: LinkedIn's newer post page (2026-12) has no way to comment as the
+    // Page, the admin list still has its "switching identity" menu; a profile answers on the post's own page
+    reply: (b) => ({ url: /^\d+$/.test(b.account.id) ? postListUrls(b.account)[0] : asPage(b.url, b.account), action: "reply" }),
     accounts: () => ({ url: FEED, action: "accounts" }),
   },
 };

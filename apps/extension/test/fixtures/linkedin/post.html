@@ -13,13 +13,13 @@
   const LOGO = "https://media.licdn.com/dms/image/v2/LOGO700100200/company-logo_100_100/0/1.png";
   const PIC = { "Bee Bakery": LOGO.replace("100_100", "48_48"), "Jane Doe": "https://media.licdn.com/dms/image/v2/JANEPIC12345/profile-displayphoto-shrink_100_100/0/1.jpg" };
   let as = cfg.as;
-  if (cfg.actorParam && new URLSearchParams(location.search).get("actorCompanyId") === "700100200") as = "Bee Bakery";
-  const avatar = () => `<img class="as" alt="${cfg.namelessPicture ? "" : "Photo of " + as}" src="${PIC[as]}" width="32" height="32">`;
+  if (cfg.actorParam && (new URLSearchParams(location.search).get("actorCompanyId") === "700100200" || location.pathname.startsWith("/company/700100200/admin/"))) as = "Bee Bakery";
+  const avatar = (named) => `<img class="as" alt="${cfg.namelessPicture ? "" : cfg.wrongAlt && named ? named : "Photo of " + as}" src="${PIC[as]}" width="32" height="32">`;
   const author = cfg.profilePost ? { name: "Jane Doe", href: "/in/jane-doe/", pic: PIC["Jane Doe"] } : { name: "Bee Bakery", href: "/company/700100200/posts", pic: LOGO };
   const root = document.getElementById("post");
   const person = (c) => `<a href="${c.href}"><img alt="View ${c.author}’s graphic link" width="32" height="32"><h3><span>${c.author}</span> <span>• 2nd</span><div>Head of something quite long at a company with a long name</div></h3></a>`;
   const one = (c, extra = "", cls = "") => `<article class="comments-comment-entity${cls}" data-id="urn:li:comment:(${cfg.urn.replace("urn:li:", "")},${c.id})">${person(c)}<time>2h</time><div><span dir="ltr">${c.text}</span></div><button type="button" aria-label="React Like to ${c.author}’s comment">Like</button> <button type="button" aria-label="4 reactions">4</button> <button type="button" class="reply" aria-label="Reply to ${c.author}’s comment"><span>Reply</span></button>${extra}</article>`;
-  const boxOf = (hint, html) => `<div class="cbox" style="display:flex">${avatar()}<form><div contenteditable="true" role="textbox" aria-label="Text editor for creating comment" data-placeholder="${hint}" style="min-width:300px;min-height:24px"><p>${html}</p></div><span class="send"></span></form></div>`;
+  const boxOf = (hint, html, named) => `<div class="cbox" style="display:flex">${avatar(named)}<form><div contenteditable="true" role="textbox" aria-label="Text editor for creating comment" data-placeholder="${hint}" style="min-width:300px;min-height:24px"><p>${html}</p></div><span class="send"></span></form></div>`;
   function render() {
     root.innerHTML = `
       <a href="${author.href}"><img alt="View company: ${author.name}" src="${author.pic}" width="48" height="48"><span>${author.name}</span></a>
@@ -46,7 +46,7 @@
   function open(article) {
     article.querySelector(".cbox")?.remove();
     const c = comments.find((x) => article.dataset.id.includes(x.id));
-    article.insertAdjacentHTML("beforeend", boxOf("Add a reply…", cfg.replyDraft ? "An old answer nobody sent" : `<a class="mention" href="${c.href}">${c.author}</a>${cfg.noSpace ? "" : "&nbsp;"}`));
+    article.insertAdjacentHTML("beforeend", boxOf("Add a reply…", cfg.replyDraft ? "An old answer nobody sent" : `<a class="mention" href="${c.href}">${c.author}</a>${cfg.noSpace ? "" : "&nbsp;"}`, c.author));
     const box = article.querySelector('.cbox [role="textbox"]');
     const send = article.querySelector(".send");
     box.addEventListener("input", () => {
