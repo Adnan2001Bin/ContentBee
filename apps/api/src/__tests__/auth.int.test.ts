@@ -3,6 +3,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { eq } from "drizzle-orm";
 import { schema, withSystem, withWorkspace, workspacesRepo } from "@contentbee/db";
+import { BRAND } from "@contentbee/shared/brand";
 import { ApiErrorBodySchema, SessionSchema } from "@contentbee/shared/contract";
 import { Agent, PASSWORD, makeHarness, signUp, tokenFrom, uniqueEmail, type Harness } from "../testing/harness";
 
@@ -31,7 +32,11 @@ describe.skipIf(!run)("auth", () => {
       expect(ws?.timezone).toBe("Europe/Berlin");
       expect(ws?.currency).toBe("EUR");
       expect(ws?.captionLanguages).toEqual(["de"]);
-      expect(h.email.last(email, "verify-email")?.link).toContain("/v1/auth/verify-email");
+      const mail = h.email.last(email, "verify-email")!;
+      expect(mail.link).toContain("/v1/auth/verify-email");
+      // (BR1) the app puts the brand on every email it sends: the sender, and an HTML version with the link as a button
+      expect(mail.from).toBe(`${BRAND.name} <${BRAND.email.sender}>`);
+      expect(mail.html).toContain("Confirm your email</a>");
     });
 
     it("falls back to the first region when the browser says nothing useful", async () => {

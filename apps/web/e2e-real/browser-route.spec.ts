@@ -14,16 +14,16 @@ test("pair a browser with a code, see it online with its Pages, disconnect it", 
   await logIn(page, OWNER);
   try {
     await page.goto("/app/accounts");
-    const route = page.getByRole("region", { name: "How ContentBee posts" });
-    await route.getByRole("radio", { name: "Your browser (ContentBee extension)" }).click();
+    const route = page.getByRole("region", { name: "How TrendBerry posts" });
+    await route.getByRole("radio", { name: "Your browser (TrendBerry extension)" }).click();
     const notice = page.getByRole("dialog", { name: "Before you post from your browser" });
     if (await notice.isVisible().catch(() => false)) {
-      await notice.getByLabel("I understand the risks and want ContentBee to post from my browser.").check();
+      await notice.getByLabel("I understand the risks and want TrendBerry to post from my browser.").check();
       await notice.getByRole("button", { name: "Post from my browser" }).click();
     }
     await route.getByRole("button", { name: "Show a pairing code" }).click();
     const code = (await route.getByTestId("pair-code").textContent())!.trim();
-    expect(code).toMatch(/^CB-[A-Z2-9]{4}-[A-Z2-9]{4}$/);
+    expect(code).toMatch(/^TB-[A-Z2-9]{4}-[A-Z2-9]{4}$/);
 
     const paired = await ext.pair(code);
     expect(paired.status, JSON.stringify(paired.body)).toBe(200);

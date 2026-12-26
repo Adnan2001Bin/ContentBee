@@ -109,7 +109,7 @@ export function KitTab({ ws, save }: { ws: Workspace; save: SaveFn }) {
           >
             <input ref={logoInput} type="file" accept={MEDIA_RULES.logo.mimes.join(",")} className="sr-only" tabIndex={-1} aria-label="New logo file" onChange={(e) => { void replaceLogo(e.target.files?.[0]); e.target.value = ""; }} />
             <div className="grid gap-2.5">
-              <div className="grid aspect-[16/7] place-items-center rounded-md border border-line bg-[#FBF9F4]">{logoMark(false)}</div>
+              <div className="grid aspect-[16/7] place-items-center rounded-md border border-line bg-[#F4F9F8]">{logoMark(false)}</div>
               <div className="grid aspect-[16/7] place-items-center rounded-md" style={{ background: c[2] ?? "#2B2A33" }}>{logoMark(true)}</div>
             </div>
             <div className="mt-4 flex flex-col gap-1.5">
@@ -126,7 +126,7 @@ export function KitTab({ ws, save }: { ws: Workspace; save: SaveFn }) {
           >
             <div className="grid grid-cols-2 gap-3 sm:grid-cols-[repeat(auto-fill,minmax(110px,1fr))]">
               {c.map((col, i) => (
-                <div key={i} className="group relative overflow-hidden rounded-md border border-line bg-surface transition-[transform,box-shadow] duration-(--d-base) hover:-translate-y-0.5 hover:shadow-md focus-within:shadow-glow">
+                <div key={i} className="group relative overflow-hidden rounded-md border border-line bg-surface transition-[transform,box-shadow] duration-(--d-base) hover:-translate-y-0.5 hover:shadow-md focus-within:shadow-focus">
                   <label className="block cursor-pointer">
                     <span className="block h-[84px]" style={{ background: col }} />
                     <input
@@ -149,7 +149,7 @@ export function KitTab({ ws, save }: { ws: Workspace; save: SaveFn }) {
                 </div>
               ))}
               {c.length < MAX_COLORS && (
-                <label className="relative grid min-h-[130px] cursor-pointer place-items-center rounded-md border-[1.5px] border-dashed border-line-strong text-muted-foreground hover:border-brand hover:text-ink focus-within:shadow-glow">
+                <label className="relative grid min-h-[130px] cursor-pointer place-items-center rounded-md border-[1.5px] border-dashed border-line-strong text-muted-foreground hover:border-brand hover:text-ink focus-within:shadow-focus">
                   <Plus aria-hidden />
                   <input type="color" aria-label="Add a colour" defaultValue="#3FA7A0" className="absolute inset-0 cursor-pointer opacity-0" onChange={(e) => setBrandPart({ colors: [...c, e.target.value.toUpperCase()] })} />
                 </label>
@@ -293,7 +293,7 @@ function TagList({ kind, label, placeholder, list, onChange, className }: { kind
         <label htmlFor={inputId} className="text-sm font-semibold">{label}</label>
         <span className="grid h-5 min-w-5 place-items-center rounded-full bg-sunken px-1.5 text-[11px] font-bold tabular-nums">{list.length}</span>
       </div>
-      <div className={cn("flex flex-wrap items-center gap-1.5 rounded-sm border border-line-strong bg-surface p-2 transition-[border-color,box-shadow] focus-within:border-brand-600 focus-within:shadow-[0_0_0_3px_color-mix(in_srgb,var(--brand-500)_22%,transparent)]", error && "border-danger")}>
+      <div className={cn("flex flex-wrap items-center gap-1.5 rounded-sm border border-line-strong bg-surface p-2 transition-[border-color,box-shadow] focus-within:border-brand-strong focus-within:shadow-[0_0_0_3px_color-mix(in_srgb,var(--brand)_22%,transparent)]", error && "border-danger")}>
         <ul className="contents" aria-label={label}>
           {list.map((t) => (
             <li key={t} className={cn("inline-flex h-7 items-center gap-1 rounded-full pr-1.5 pl-2.5 text-[13px] font-medium", kind === "banned" ? "bg-danger-tint text-danger-ink" : "bg-info-tint text-info-ink", t === fresh && "animate-in duration-200 zoom-in-90")}>

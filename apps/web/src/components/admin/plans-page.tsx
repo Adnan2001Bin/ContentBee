@@ -17,6 +17,7 @@ import { ErrorState } from "@/components/ui/states";
 import { api } from "@/lib/api";
 import type { AdminPlan, AdminPlans } from "@/lib/api/admin-types";
 import { useSystemSettings } from "@/lib/api/use-system-settings";
+import { BRAND } from "@contentbee/shared/brand";
 import { GATE_LABELS, GATES, yearlyLabel, type Gate } from "@contentbee/shared/rules/billing";
 import {
   changedFields, cleanPlanEdit, cleanTrialEdit, PLAN_EDIT_NOTE, PLAN_LIMITS, planEditProblems, TRIAL_EDIT_NOTE, TRIAL_LIMITS, TRIAL_REMINDERS_MAX, trialEditProblems, type PlanEdit, type PlanEditRow, type TrialEdit,
@@ -40,7 +41,7 @@ function Plans() {
   const q = useAdminPlans();
   return (
     <>
-      <AdminHeader title="Plans and pricing" sub={q.data ? `Prices in ${q.data.billing.currency}, ContentBee's billing currency, the same for every country.` : "What each plan costs and includes."} />
+      <AdminHeader title="Plans and pricing" sub={q.data ? `Prices in ${q.data.billing.currency}, ${BRAND.name}'s billing currency, the same for every country.` : "What each plan costs and includes."} />
       {q.isPending ? (
         <SkeletonRows rows={10} />
       ) : q.isError ? (
@@ -175,7 +176,7 @@ function PlanEditor({ data }: { data: AdminPlans }) {
               <legend className="mb-1.5 text-sm font-semibold">{PLAN_FIELDS.gates}</legend>
               {GATES.map((g) => (
                 <label key={g} className="flex items-center gap-2.5 text-[13px]">
-                  <input type="checkbox" className="size-4 accent-[var(--brand-600)]" checked={form.gates.includes(g)} onChange={(e) => set({ gates: e.target.checked ? [...form.gates, g] : form.gates.filter((x) => x !== g) })} />
+                  <input type="checkbox" className="size-4 accent-brand" checked={form.gates.includes(g)} onChange={(e) => set({ gates: e.target.checked ? [...form.gates, g] : form.gates.filter((x) => x !== g) })} />
                   {GATE_LABELS[g]}
                 </label>
               ))}

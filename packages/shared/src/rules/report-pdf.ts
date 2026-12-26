@@ -3,6 +3,7 @@
    their own fonts (DECISIONS 2026-12-15). */
 import { PDFDocument, StandardFonts, rgb, type PDFFont } from "pdf-lib";
 import type { Kpi, WeeklyReport } from "../types";
+import { BRAND } from "../brand";
 
 export type ReportPdfInput = {
   workspace: string;
@@ -32,15 +33,15 @@ export async function weeklyReportPdf(i: ReportPdfInput): Promise<Uint8Array> {
   const font = await doc.embedFont(StandardFonts.Helvetica);
   const bold = await doc.embedFont(StandardFonts.HelveticaBold);
   doc.setTitle(pdfSafe(`${i.report.title} · ${i.workspace}`, font));
-  doc.setCreator("ContentBee");
-  doc.setProducer("ContentBee");
+  doc.setCreator(BRAND.name);
+  doc.setProducer(BRAND.name);
   const page = doc.addPage([595, 842]); // A4
   const ink = rgb(0.1, 0.1, 0.12);
   const muted = rgb(0.42, 0.42, 0.47);
   const line = rgb(0.88, 0.88, 0.9);
   let y = 780;
 
-  page.drawText("CONTENTBEE · WEEKLY REPORT", { x: 50, y, size: 9, font: bold, color: muted });
+  page.drawText(`${BRAND.name.toUpperCase()} · WEEKLY REPORT`, { x: 50, y, size: 9, font: bold, color: muted });
   y -= 30;
   page.drawText(pdfSafe(i.workspace, bold), { x: 50, y, size: 22, font: bold, color: ink, maxWidth: 495 });
   y -= 24;

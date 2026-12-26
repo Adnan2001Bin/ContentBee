@@ -135,7 +135,7 @@ async function main() {
     clock,
     checks: {},
     // (A6 fix) The webhook hands updates to the `telegram` queue on the test Redis, as in production.
-    core: { db: db.db, email, store, engine: publishing, system: { settings, queues }, telegram: { bot, username: "ContentBeeE2eBot", webhookSecret: "e2e-telegram-webhook-secret-0123456789", queue: { bull } }, ai, aiCaps, imageEngine,
+    core: { db: db.db, email, store, engine: publishing, system: { settings, queues }, telegram: { bot, username: "TrendBerryE2eBot", webhookSecret: "e2e-telegram-webhook-secret-0123456789", queue: { bull } }, ai, aiCaps, imageEngine,
       // (B11a) the fake payment provider: a new owner adds a test card before onboarding; the test tools are on
       billing: { provider: billingProvider, requireCard: true, devTools: true },
       // (CI e2e) every test signs a seed account in from the same IP: the 10-per-10-minutes limit would trip mid-suite

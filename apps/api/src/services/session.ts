@@ -3,6 +3,7 @@
    the first workspace is used. */
 import { membersRepo, systemRepo, withSystem, withWorkspace, workspacesRepo } from "@contentbee/db";
 import type { z } from "zod";
+import { BRAND } from "@contentbee/shared/brand";
 import type { SessionSchema } from "@contentbee/shared/contract";
 import type { Role } from "@contentbee/shared/types";
 import { HttpError } from "../errors";
@@ -57,7 +58,7 @@ async function viewAsSession(deps: ServiceDeps, ctx: Ctx, workspaceId: string, u
     const status = ws.status as Status;
     return {
       user: ctx.user,
-      member: { id: VIEW_AS_MEMBER.id, name: VIEW_AS_MEMBER.label, initials: "CB", color: "", role: "viewer", email: ctx.user.email, telegramLinked: false, lastActiveAt: null, invited: false },
+      member: { id: VIEW_AS_MEMBER.id, name: VIEW_AS_MEMBER.label, initials: BRAND.code, color: "", role: "viewer", email: ctx.user.email, telegramLinked: false, lastActiveAt: null, invited: false },
       workspace: { id: ws.id, name: ws.name, status, billing: await sessionAccess(s), ...(ws.suspendedAt ? { suspended: true } : {}) },
       workspaces: [{ id: ws.id, name: ws.name, role: "viewer", status }],
       viewAs: { until: until.toISOString() },

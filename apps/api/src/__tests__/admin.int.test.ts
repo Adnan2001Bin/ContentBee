@@ -53,7 +53,7 @@ describe.skipIf(!run)("admin dashboard (AD1)", () => {
     expect((await p.agent.post("/v1/admin/2fa/setup", {})).json().error.fields).toEqual({ password: "required" });
     expect((await p.agent.post("/v1/admin/2fa/setup", { password: "wrong password!!" })).statusCode).toBe(422);
     const setup = TwoFactorSetupSchema.parse((await p.agent.post("/v1/admin/2fa/setup", { password: PASSWORD })).json());
-    expect(setup.totpUri).toMatch(/^otpauth:\/\/totp\/ContentBee:/);
+    expect(setup.totpUri).toMatch(/^otpauth:\/\/totp\/TrendBerry:/);
     expect(setup.secret).toMatch(/^[A-Z2-7]+$/);
     expect(setup.backupCodes).toHaveLength(10);
     expect((await p.agent.post("/v1/admin/2fa/confirm", { code: "000000" })).statusCode).toBe(422);
@@ -316,7 +316,7 @@ describe.skipIf(!run)("admin dashboard (AD1)", () => {
     const c = await signUp(h.app, { name: "Dana Delete" });
     const file = await boss.agent.post(`/v1/admin/users/${c.userId}/export`, { reason: "GDPR access request #4" });
     expect(file.statusCode, file.body).toBe(200);
-    expect(file.headers["content-disposition"]).toMatch(/attachment; filename="contentbee-account-/);
+    expect(file.headers["content-disposition"]).toMatch(/attachment; filename="trendberry-account-/);
     const data = JSON.parse(file.body);
     expect(data.user).toMatchObject({ email: c.email, name: "Dana Delete" });
     expect(data.logins.map((l: { provider: string }) => l.provider)).toEqual(["password"]);

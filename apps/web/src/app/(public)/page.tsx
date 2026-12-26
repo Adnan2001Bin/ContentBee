@@ -8,6 +8,7 @@ import { automationKey, faqKey, plansKey, showcaseKey } from "@/components/marke
 import { systemSettingsAreReal, systemSettingsKey } from "@/lib/api/public";
 import { modeForArea, readApiModeEnv } from "@/lib/api/real/mode";
 import { mockApi } from "@/mocks/api";
+import { BRAND, BRAND_LINE } from "@contentbee/shared/brand";
 import { DEFAULT_PUBLIC_SETTINGS } from "@contentbee/shared/rules/system-settings";
 import { Hero, PlatformStrip } from "@/components/marketing/landing-hero";
 import { WeeklyLoop } from "@/components/marketing/landing-loop";
@@ -21,9 +22,8 @@ import {
 import { SiteShell } from "@/components/marketing/site-shell";
 
 export const metadata: Metadata = {
-  title: { absolute: "ContentBee · Your AI marketing team" },
-  description:
-    "Add your products. ContentBee makes the posts. You approve with one tap.",
+  title: { absolute: `${BRAND.name} · ${BRAND_LINE}` },
+  description: `Add your products. ${BRAND.name} makes the posts. You approve with one tap.`,
 };
 
 /* The landing page is static: the demo illustrations and the FAQ are public content, computed once at build time and

@@ -1,6 +1,8 @@
-# ContentBee
+# TrendBerry
 
-An AI social media marketing assistant for small businesses (Bangladesh first). It researches, plans and creates text, image and video posts, gets approval on Telegram (or runs on Autopilot), publishes through official platform APIs (Facebook and Instagram first) and learns from the results.
+Your AI social media assistant: for small businesses in any country. It researches, plans and writes posts around the owner's own photos and videos, gets approval on Telegram (or runs on Autopilot), publishes to Facebook, Instagram and LinkedIn, and learns from the results.
+
+TrendBerry was called ContentBee until 2026-12-26. The code keeps that name inside (packages, database, environment, Docker); everything customers read comes from `packages/shared/src/brand.ts`.
 
 ## Where things are
 | Folder | What |

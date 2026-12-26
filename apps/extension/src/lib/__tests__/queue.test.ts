@@ -86,7 +86,7 @@ describe("JobQueue", () => {
     expect(s.exec).toHaveBeenCalledTimes(4);
   });
 
-  it("answers paused while paused (local or by ContentBee), but still finds accounts", async () => {
+  it("answers paused while paused (local or by TrendBerry), but still finds accounts", async () => {
     const s = setup(async () => ({ ok: true, data: { accounts: [], loggedIn: { facebook: true } } }));
     await s.kv.set(K.paused, true);
     s.q.push(post("p"));

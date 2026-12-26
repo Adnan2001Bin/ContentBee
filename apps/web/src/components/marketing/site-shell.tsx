@@ -11,6 +11,7 @@ import { Button } from "@/components/ui/button";
 import { Logo } from "@/components/ui/misc";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
+import { BRAND, BRAND_LINE } from "@contentbee/shared/brand";
 import { languages } from "@contentbee/shared/markets/languages";
 import { registry } from "@contentbee/shared/platforms/registry";
 
@@ -52,7 +53,7 @@ export function SiteNav({ active }: { active?: string }) {
       )}
     >
       <div className="mx-auto flex h-[60px] max-w-[1320px] items-center gap-7 px-5 md:h-[68px] md:px-6">
-        <Link href="/" aria-label="ContentBee home">
+        <Link href="/" aria-label={`${BRAND.name} home`}>
           <Logo />
         </Link>
         <nav aria-label="Site" className="hidden gap-0.5 xl:flex">
@@ -162,13 +163,14 @@ export function SiteFooter() {
       <div className="mx-auto max-w-[1320px] px-5 md:px-6">
         <div className="grid grid-cols-2 gap-8 xl:grid-cols-[2fr_1fr_1fr]">
           <div className="col-span-2 flex flex-col gap-3 xl:col-span-1">
-            <Link href="/" aria-label="ContentBee home" className="w-fit">
-              <Logo />
+            <Link href="/" aria-label={`${BRAND.name} home`} className="w-fit">
+              <Logo className="h-10" />
             </Link>
-            <p className="max-w-[280px] text-sm text-muted-foreground">The AI marketing assistant for small businesses everywhere.</p>
+            <p className="text-sm font-semibold">{BRAND.tagline}</p>
+            <p className="max-w-[280px] text-sm text-muted-foreground">{BRAND_LINE}, for small businesses everywhere.</p>
             <div className="mt-2 flex gap-2">
               {enabled.map((p) => (
-                <Button key={p.id} variant="ghost" size="icon-sm" aria-label={`ContentBee on ${p.name}`} asChild>
+                <Button key={p.id} variant="ghost" size="icon-sm" aria-label={`${BRAND.name} on ${p.name}`} asChild>
                   <a href="#">
                     <PlatformGlyph manifest={p} className="size-4" />
                   </a>
@@ -180,7 +182,7 @@ export function SiteFooter() {
           <FooterCol title="Legal" links={[["#", "Terms"], ["#", "Privacy"], ["#", "Contact"]]} />
         </div>
         <div className="mt-12 flex flex-wrap items-center justify-between gap-4 border-t border-line pt-5">
-          <span className="text-sm text-muted-foreground">© 2026 ContentBee</span>
+          <span className="text-sm text-muted-foreground">© 2026 {BRAND.name}</span>
           <div className="flex items-center gap-2">
             <span className="text-sm text-muted-foreground">Language</span>
             <LanguageMenu side="top" />

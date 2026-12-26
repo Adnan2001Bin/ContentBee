@@ -4,6 +4,7 @@
    AI lesson like an undone one is never added), the insights' explanations (code's own when the AI's fails or the AI
    is off), marks the signals read and writes one audit line when something new was learned. */
 import { billingRepo, analyticsRepo, auditRepo, learningRepo, systemRepo, withSystem, withWorkspace, workspacesRepo, type Db, type ScopedTx } from "@contentbee/db";
+import { BRAND } from "@contentbee/shared/brand";
 import { markets } from "@contentbee/shared/markets/registry";
 import { formatTime, instantToWallTime, wallTimeToInstant, dayKey } from "@contentbee/shared/rules/format";
 import { aiLessonKey, evidenceOf, LEARN_AFTER_SIGNALS, LESSON_WINDOW_DAYS, ruleExplanation, ruleLessons, sameLesson, type EditDetail, type LearnSignal, type RejectDetail } from "@contentbee/shared/rules/learning";
@@ -132,7 +133,7 @@ export async function learnRun(d: LearnDeps, ref: LearnRef, progress: (pct: numb
       }
     }
     await learningRepo.markLearned(s, l.signalIds, at);
-    if (added) await auditRepo.append(s, { actorMemberId: null, actorLabel: "ContentBee", via: by === "ai" ? "ai" : "system", action: "lessons.learned", detail: { what: `Learned ${added === 1 ? "1 lesson" : `${added} lessons`} from the team's edits and rejections${by === "ai" ? " with the AI" : ""}` } });
+    if (added) await auditRepo.append(s, { actorMemberId: null, actorLabel: BRAND.name, via: by === "ai" ? "ai" : "system", action: "lessons.learned", detail: { what: `Learned ${added === 1 ? "1 lesson" : `${added} lessons`} from the team's edits and rejections${by === "ai" ? " with the AI" : ""}` } });
     const lessons = (await learningRepo.listLessons(s)).length;
     return { by, fallback, lessons, added, explained, signals: l.signalIds.length, model, provider };
   });

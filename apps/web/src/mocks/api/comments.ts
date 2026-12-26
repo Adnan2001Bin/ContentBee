@@ -4,6 +4,7 @@
    and in the Telegram chat. Approve, Edit and Skip work as in the product; an approved reply is "posted" by the demo's
    browser at once (the real one types it under the comment). Nothing replies by itself, Autopilot included.
    Rules and texts come from @contentbee/shared/rules/comments. */
+import { BRAND } from "@contentbee/shared/brand";
 import type { CommentList, CommentView } from "@contentbee/shared/contract";
 import { registry } from "@contentbee/shared/platforms/registry";
 import type { PlatformId } from "@contentbee/shared/platforms/types";
@@ -194,7 +195,7 @@ export function demoRhythmDrop(): { ok: boolean; message: string } {
   const text = rhythmText(r);
   s.rhythmAt = at;
   addNotification("rhythm_drop", text);
-  addAudit("ContentBee", "system", "Warned that the posting rhythm dropped");
+  addAudit(BRAND.name, "system", "Warned that the posting rhythm dropped");
   if (me().telegramLinked) say({ kind: "bot", text: `📉 ${text}`, link: { href: "/app/calendar", label: "Open the calendar" } });
   return { ok: true, message: text };
 }

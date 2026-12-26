@@ -27,13 +27,13 @@ Steps 1–6 below are for going Live with real customers. Start step 5 early any
 - [ ] Scans (PDF) of the registration document and a utility bill or bank statement showing the name and address
 
 ## 2. Domain and business email
-- [ ] Buy the domain (e.g. contentbee.<tld>) from a registrar
+- [x] Buy the domain: **trendberry.tech** (name.com, 2026-12-26; free for the first year)
 - [ ] Business email on the domain (e.g. admin@, support@), with a provider such as Google Workspace or Zoho Mail
 - [ ] Access to the domain's DNS settings (needed to verify the domain with Meta)
 
 ## 3. Public pages on the domain (Meta requires them)
 - [ ] Simple website: home and contact
-- [ ] Privacy policy page (what data ContentBee collects from Facebook/Instagram, why, how long it is kept, how to delete it)
+- [ ] Privacy policy page (what data TrendBerry collects from Facebook/Instagram, why, how long it is kept, how to delete it)
 - [ ] Terms of service page
 - [ ] Data deletion instructions page (how a user asks for their data to be deleted)
 - [ ] Ask Claude to draft these texts, then have them checked by a lawyer if possible
@@ -65,10 +65,10 @@ Steps 1–6 below are for going Live with real customers. Start step 5 early any
 - [x] A few test posts' worth of photos and a short vertical video (2026-12-13)
 
 ## 8. Telegram bot
-- [ ] In Telegram, open @BotFather → `/newbot` → a name ("ContentBee") and a username ending in `bot`
+- [ ] In Telegram, open @BotFather → `/newbot` → a name ("TrendBerry") and a username ending in `bot`
 - [ ] Save the bot token in the password manager
 - [ ] In BotFather, set the description, about text and profile picture (`/setdescription`, `/setabouttext`, `/setuserpic`)
-- [ ] Optionally a second bot for testing (e.g. `contentbee_test_bot`)
+- [ ] Optionally a second bot for testing (e.g. `trendberry_test_bot`)
 - [ ] For B9's live check: put `TELEGRAM_BOT_TOKEN`, `TELEGRAM_BOT_USERNAME` and a random `TELEGRAM_WEBHOOK_SECRET` (24+ letters, digits, `_` or `-`) in `.env` (never in chat or git). Claude then runs the API behind an https tunnel and registers the webhook with `pnpm --filter @contentbee/api telegram:webhook <https origin>`
 
 ## 9. Payment provider (B0 result: apply to both)
@@ -98,21 +98,33 @@ Keys go **only in `.env`**, never in chat, screenshots or git. Set a spending li
 - [ ] **Optional, A9 — Voyage AI:** only if long-term memory search is turned on (`VOYAGE_API_KEY`).
 
 ## 12. Browser extension (X1, owner decision 2026-12-21)
-ContentBee can post from the customer's own Chrome or Brave through the ContentBee extension (`platforms/browser-extension.md`).
+TrendBerry can post from the customer's own Chrome or Brave through the TrendBerry extension (`platforms/browser-extension.md`).
 - [ ] **For the X1 browser test:** a Brave profile logged in to Facebook as the owner of the TEST Page (and its Instagram). Only the TEST Page and its Instagram are used.
-- [ ] **Before giving the extension to pilot testers:** build the tester zip for the API they use: `EXTENSION_API_ORIGIN=https://<api origin> pnpm --filter @contentbee/extension zip` → `apps/extension/dist/contentbee-extension-<version>.zip`. Send them the zip and the steps below.
-- [ ] **Before launch (B12):** a Chrome Web Store developer account (one-time fee), then submit `dist/contentbee-extension-<version>-store.zip` with the listing in `apps/extension/STORE.md` (privacy policy URL: `<web origin>/privacy/extension`). Brave users install from the Chrome Web Store too.
+- [ ] **Before giving the extension to pilot testers:** build the tester zip for the API they use: `EXTENSION_API_ORIGIN=https://<api origin> pnpm --filter @contentbee/extension zip` → `apps/extension/dist/trendberry-extension-<version>.zip`. Send them the zip and the steps below.
+- [ ] **Before launch (B12):** a Chrome Web Store developer account (one-time fee), then submit `dist/trendberry-extension-<version>-store.zip` with the listing in `apps/extension/STORE.md` (privacy policy URL: `<web origin>/privacy/extension`). Brave users install from the Chrome Web Store too.
 
 **Tester install guide** (the same steps are in the app: Settings → Accounts → Connect your browser):
-1. Download the ContentBee extension zip.
+1. Download the TrendBerry extension zip.
 2. Unzip it into a folder you keep (don't delete or move it; the browser loads the extension from there).
 3. Open `chrome://extensions` (Brave: `brave://extensions`).
 4. Turn on **Developer mode** (top right).
 5. Click **Load unpacked** and pick the unzipped folder.
-6. Pin the extension (the puzzle piece next to the address bar → pin ContentBee).
-7. In ContentBee go to Settings → Accounts, choose "Your browser", tick the notice, press "Show a pairing code" and type the code in the extension's popup.
+6. Pin the extension (the puzzle piece next to the address bar → pin TrendBerry).
+7. In TrendBerry go to Settings → Accounts, choose "Your browser", tick the notice, press "Show a pairing code" and type the code in the extension's popup.
 
-**Updates:** unzip the new zip into the same folder (replace everything), then click **Reload** on ContentBee in the extensions page. The extension says when an update is needed (the server checks its version when it connects).
+**Updates:** unzip the new zip into the same folder (replace everything), then click **Reload** on TrendBerry in the extensions page. The extension says when an update is needed (the server checks its version when it connects).
+
+## 13. The TrendBerry name outside our code (BR1, 2026-12-26)
+The app, the emails, the bot's texts and the extension say TrendBerry since BR1. These places keep the old name until you
+change them (logo files: `ref/trendberry-logo/`, the web's copies are in `apps/web/public/brand/`):
+- [ ] **trendberry.tech**: DNS to the server, HTTPS (B12), and a site that shows pricing, terms, privacy and refunds before the Paddle application
+- [ ] **Email**: mailboxes `hello@trendberry.tech` (the sender the app uses) and `support@trendberry.tech` (where replies go); SPF, DKIM and DMARC records at the email provider (B12). If you want other addresses, tell Claude: they are two lines in `packages/shared/src/brand.ts`
+- [ ] **Google Auth Platform → Branding**: app name TrendBerry, logo, home page, privacy and terms links, authorized domain trendberry.tech (the consent screen shows this name)
+- [ ] **Telegram** (@BotFather): `/setname` TrendBerry, `/setuserpic` (`ref/trendberry-logo/png/app-icon-512.png`), `/setdescription`, `/setabouttext`. The username (`t.me/…`) is separate from the name: if BotFather doesn't offer to change it and you want a new one, make a new bot, put its token and username in `.env` and register the webhook again (people then link once more)
+- [ ] **LinkedIn**: rename the Page "SpreadBloom" to "TrendBerry", the test Page "SpreadBloom Test" to "TrendBerry Test" and the developer app to "TrendBerry" (the numbers stay, so nothing changes in the code)
+- [ ] **Chrome Web Store** (B12): the listing is ready in `apps/extension/STORE.md` (name TrendBerry Publisher); new screenshots from the renamed app
+- [ ] **Paddle** (B11b): the products and the name on the card statement as TrendBerry
+- [ ] Meta app "ContentBee Dev": its name is shown in Meta's login window; rename it when the Meta route is used
 
 ## LinkedIn (for LI1, owner 2026-12-24)
 *(LI1 was built on 2026-12-25 with the browser extension, so nothing here is needed to launch it. Points 3 and 4 are for the later route through LinkedIn's official API.)*
@@ -120,4 +132,4 @@ ContentBee can post from the customer's own Chrome or Brave through the ContentB
 2. ✅ 2026-12-25: developer app "SpreadBloom" (app id 264683288, Client ID 867nm2qqsme0ks), linked to the Page and verified. No products added on purpose: LinkedIn grants Community Management API only to an app with no other products (personal sign-in or sharing would go in a second app).
 3. ✅ 2026-12-26: domain **trendberry.tech** registered (name.com, GitHub Student Pack, free year one; brand is now TrendBerry, see DECISIONS 2026-12-26). To do: rename the Pages to "TrendBerry" / "TrendBerry Test" and the app to "TrendBerry". After trendberry.tech and its privacy policy are live: add the website to the Page and the privacy policy URL to the app, then request the **Community Management API** product (LinkedIn reviews it; start early). The self-serve sharing product covers posting to your own profile.
 4. Put the Client ID and secret into `.env` as `LINKEDIN_CLIENT_ID` / `LINKEDIN_CLIENT_SECRET` (never in chat). The redirect URL is given when the API route is built.
-5. For LI1's live test: Brave with the unpacked extension **1.0.25**, logged in to LinkedIn (in English) as the person who manages "SpreadBloom Test". Only that Page gets test posts, never "SpreadBloom" and never your own profile (steps: `platforms/browser-extension.md` §12).
+5. For LI1's live test: Brave with the unpacked extension **1.0.26**, logged in to LinkedIn (in English) as the person who manages "SpreadBloom Test". Only that Page gets test posts, never "SpreadBloom" and never your own profile (steps: `platforms/browser-extension.md` §12).

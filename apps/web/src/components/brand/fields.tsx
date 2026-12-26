@@ -17,7 +17,7 @@ export function Textarea({ className, ...props }: ComponentProps<"textarea">) {
   return (
     <textarea
       className={cn(
-        "min-h-[96px] w-full resize-y rounded-sm border border-line-strong bg-surface px-3 py-2.5 text-[15px] leading-relaxed text-ink outline-none transition-[border-color,box-shadow] duration-(--d-fast) placeholder:text-muted-foreground focus-visible:border-brand-600 focus-visible:shadow-[0_0_0_3px_color-mix(in_srgb,var(--brand-500)_22%,transparent)] aria-invalid:border-danger",
+        "min-h-[96px] w-full resize-y rounded-sm border border-line-strong bg-surface px-3 py-2.5 text-[15px] leading-relaxed text-ink outline-none transition-[border-color,box-shadow] duration-(--d-fast) placeholder:text-muted-foreground focus-visible:border-brand-strong focus-visible:shadow-[0_0_0_3px_color-mix(in_srgb,var(--brand)_22%,transparent)] aria-invalid:border-danger",
         className
       )}
       {...props}

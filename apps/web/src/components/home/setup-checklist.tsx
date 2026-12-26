@@ -5,6 +5,7 @@ import { cn } from "cn";
 import Link from "next/link";
 import { GuardedButton } from "@/components/billing/write-guard";
 import { Meter } from "@/components/ui/misc";
+import { BRAND } from "@contentbee/shared/brand";
 import { businessKind } from "@contentbee/shared/rules/business-kind";
 import type { Product, SocialAccount, Workspace } from "@contentbee/shared/types";
 
@@ -29,7 +30,7 @@ export function SetupChecklist({ workspace, products, accounts, telegram, note }
     <>
       <div aria-hidden className="pointer-events-none absolute -top-40 -right-32 h-[300px] w-[360px] rounded-full opacity-[.18] blur-[70px]" style={{ background: "var(--dawn)" }} />
       <div className="relative">
-        <span className="type-eyebrow">Welcome to ContentBee</span>
+        <span className="type-eyebrow">Welcome to {BRAND.name}</span>
         <h2 className="type-h3 mt-1.5">Finish setting up to get your first week of posts</h2>
         <p className="mt-1 text-sm text-muted-foreground">{note ?? "About 6 minutes. You can stop and come back any time."}</p>
         <div className="mt-4 flex items-center gap-3">

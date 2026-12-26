@@ -8,6 +8,7 @@ import { Count } from "@/components/ui/badge";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { usePostCounts } from "@/lib/api/hooks";
 import { ALL_NAV, isActive } from "./nav";
+import { BRAND } from "@contentbee/shared/brand";
 
 /* Phone navigation (under 761 px): bottom bar with Home, Calendar, a centre Create button, Approvals and More. */
 export function BottomNav({ onMore }: { onMore: () => void }) {
@@ -26,7 +27,7 @@ export function BottomNav({ onMore }: { onMore: () => void }) {
       <Link
         href={href}
         aria-current={active ? "page" : undefined}
-        className={cn("relative flex flex-1 flex-col items-center justify-center gap-[3px] text-[11px] font-semibold text-muted-foreground", active && "text-ink [&_svg]:text-brand-600 dark:[&_svg]:text-brand-400")}
+        className={cn("relative flex flex-1 flex-col items-center justify-center gap-[3px] text-[11px] font-semibold text-muted-foreground", active && "text-ink [&_svg]:text-brand-strong")}
       >
         <Icon className="size-[22px]" strokeWidth={1.75} aria-hidden />
         {label}
@@ -63,7 +64,7 @@ export function MoreSheet({ open, onOpenChange }: { open: boolean; onOpenChange:
       <SheetContent side="bottom" className="gap-0">
         <SheetHeader>
           <SheetTitle className="type-section-title">All pages</SheetTitle>
-          <SheetDescription className="sr-only">Every page in ContentBee</SheetDescription>
+          <SheetDescription className="sr-only">Every page in {BRAND.name}</SheetDescription>
         </SheetHeader>
         <ul className="grid grid-cols-2 gap-2 overflow-y-auto px-4 pb-6">
           {ALL_NAV.map((item) => {

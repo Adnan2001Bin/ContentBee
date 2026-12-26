@@ -108,7 +108,7 @@ describe.skipIf(!run)("A6: Telegram with the AI", () => {
       const tasks = (await usage(t)).map((u) => u.task);
       expect(tasks).toContain("chat.reply");
       expect(tasks).toContain("post.rewrite");
-      expect(await audits(t)).toContainEqual(expect.objectContaining({ what: "Asked ContentBee: “make it shorter”", via: "telegram" }));
+      expect(await audits(t)).toContainEqual(expect.objectContaining({ what: "Asked TrendBerry: “make it shorter”", via: "telegram" }));
     });
 
     it("(LI1) a platform with its own way of writing: its own text is edited in that way, the others' as before", async () => {

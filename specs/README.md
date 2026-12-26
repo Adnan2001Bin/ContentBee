@@ -1,4 +1,4 @@
-# ContentBee specs
+# TrendBerry specs
 
 This folder is the project's memory. Any new session reads it to understand what exists, what is decided and what to do next.
 
@@ -10,7 +10,7 @@ This folder is the project's memory. Any new session reads it to understand what
 | [platforms/meta-dev-setup.md](platforms/meta-dev-setup.md) | How the Development-mode Meta app, test Page, test Instagram, tokens and the local tunnel test were set up (repeatable steps) | The setup or local test steps change |
 | [DECISIONS.md](DECISIONS.md) | Decisions made in chat, with dates and reasons | A new decision is made |
 | [PROMPTS.md](PROMPTS.md) | Copy-paste starting prompt for each chunk's new session | A chunk is added or changed |
-| [product/overview.md](product/overview.md) | What ContentBee does, in one page | Product scope changes |
+| [product/overview.md](product/overview.md) | What TrendBerry does, in one page | Product scope changes |
 | [product/markets.md](product/markets.md) | Markets and languages: workspace region, language registry, market packs; business types and what they sell (BT1) | A market, a language or a business type is added, or region rules change |
 | [platforms/plugin-contract.md](platforms/plugin-contract.md) | How platforms plug in (registry, manifest, adapter contract) | A platform is added or the contract changes |
 | [design/README.md](design/README.md) | Design references, research output and the design system | Chunks F1–F2 |
@@ -31,6 +31,13 @@ This folder is the project's memory. Any new session reads it to understand what
 - `docs/decisions/blueprint-decisions.md`: the user's exported choices from the blueprint decision boxes (if exported).
 - `design/`: design research output (screenshots, assets, tokens) and page wireframes, created in F1–F2.
 - `apps/web/` (was `web/` until B1): the frontend app, created in F3. `apps/api/` and `apps/worker/` are the backend (B1+). `packages/db/` (B2+): `src/schema` (Drizzle tables), `migrations/` (+ `down/`), `src/scope.ts` (`withWorkspace` / `withSystem`), `src/repos`, `src/seed`, `src/testing` (template databases, builders). `packages/media/` (B5+, server only): object storage (`store.ts`, S3 API for R2/RustFS + an in-memory store for tests), sharp processing (`process.ts`), ClamAV (`scan.ts`), cleanup (`cleanup.ts`). Pure media rules (types, sizes, sniffing, keys) are in `packages/shared/src/rules/media.ts`.
+
+## Names (BR1, 2026-12-26)
+The product is **TrendBerry**. Customers never see its first name, ContentBee; the code keeps it inside: the repository, the
+`@contentbee/*` packages, the database and its roles, env, Docker and bucket names, cookies, storage keys (`cb:…`), CSS and
+request header names. Everything customers read comes from `packages/shared/src/brand.ts` (design-system.md §0), and
+`apps/web/src/__tests__/brand-guard.test.ts` fails when the old name comes back. Rows in STATUS.md and DECISIONS.md, the chunk
+descriptions in ROADMAP.md, PROMPTS.md and the F1/F2 design files keep the name of their time.
 
 ## Status words used everywhere
 `todo` · `in progress` · `review` (waiting for the user) · `done` · `blocked`

@@ -2,6 +2,7 @@
    that "pairs" a couple of seconds after a code is shown, lists the workspace's Pages and accounts, and can be paused
    or disconnected. (LI1) A platform is listed only after the notice that covers it was accepted, and one with a notice of
    its own after someone asked to look there, like the real API. Nothing here touches a real browser or platform. */
+import { BRAND } from "@contentbee/shared/brand";
 import type { BrowserStatus } from "@contentbee/shared/contract";
 import { registry } from "@contentbee/shared/platforms/registry";
 import type { PlatformId } from "@contentbee/shared/platforms/types";
@@ -18,7 +19,7 @@ export const MOCK_PAIR_DELAY_MS = 2500;
 /** A look on one platform (the connect dialog) takes this long (real time). */
 export const MOCK_LOOK_MS = 1200;
 const DEMO_DEVICE = "Chrome on this computer";
-const MOCK_EXTENSION = "1.0.25";
+const MOCK_EXTENSION = "1.0.26";
 
 export type MockBrowser = {
   setting: "api" | "browser" | null;
@@ -132,7 +133,7 @@ export const browserApi = {
         addAudit(me().name, "web", "Accepted the risks of posting from the browser");
       }
       b.setting = input.route;
-      addAudit(me().name, "web", `Publishing route: ${input.route === "browser" ? "your browser (ContentBee extension)" : input.route === "api" ? "official connection" : "ContentBee's default (api)"}`);
+      addAudit(me().name, "web", `Publishing route: ${input.route === "browser" ? `your browser (${BRAND.name} extension)` : input.route === "api" ? "official connection" : `${BRAND.name}'s default (api)`}`);
       return view();
     }),
   /** (LI1) "I understand" on a platform's own notice: from now on the extension may open that platform. */
@@ -177,7 +178,7 @@ export const browserApi = {
       if (only && !browserPlatforms().includes(only)) throw new ApiError(`${pname(only)} can't be linked through the browser.`, "invalid");
       if (only ? !noticeAccepted(only, rights()) : !browserPlatforms().some((p) => mayLookAt(p, rights()))) throw noticeFirst(only);
       const on = b.devices.filter((d) => d.online);
-      if (!on.length) throw new ApiError("No browser with the ContentBee extension is online. Open Chrome or Brave with the extension, then try again.", "invalid");
+      if (!on.length) throw new ApiError(`No browser with the ${BRAND.name} extension is online. Open Chrome or Brave with the extension, then try again.`, "invalid");
       const at = nowWall();
       if (only) {
         const jobId = nextId("bj");

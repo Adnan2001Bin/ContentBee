@@ -53,7 +53,7 @@ describe("(V1) the owner's own video", () => {
   it("plays the uploaded video with its cover, says it goes out as uploaded", () => {
     const v = postVideo({ media: [own] })!;
     expect(v).toMatchObject({ src: own.src, coverSrc: own.thumb, mediaId: "u1", own: true, failed: false, width: 1080, height: 1920 });
-    expect(v.label).toBe("Your own video · 14 seconds · 9:16. ContentBee posts it as you uploaded it.");
+    expect(v.label).toBe("Your own video · 14 seconds · 9:16. TrendBerry posts it as you uploaded it.");
     expect(studioArt({ id: "p2", title: "Linen", productId: null, imageSeed: 0, image: null, media: [own] }, [], 0, "9:16")).toBe(own.thumb);
   });
   it("a photo post has no video", () => {

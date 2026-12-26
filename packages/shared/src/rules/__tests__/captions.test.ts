@@ -136,7 +136,7 @@ describe("hashtags, options and stand-ins", () => {
   it("the cap message names the budget that ran out and when it resets", () => {
     expect(fallbackText("cap", "day")).toMatch(/^Today's AI budget is used up \(it resets tomorrow\), so this is a simple version/);
     expect(fallbackText("cap", "month")).toMatch(/^This month's AI budget is used up \(it resets at the start of next month\)/);
-    expect(fallbackText("cap", "global")).toMatch(/^ContentBee's AI is paused for now/);
+    expect(fallbackText("cap", "global")).toMatch(/^TrendBerry's AI is paused for now/);
     expect(fallbackText("cap", "day")).not.toMatch(/month/);
     expect(fallbackText("cap", "month")).not.toMatch(/today|tomorrow/i);
   });

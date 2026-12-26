@@ -6,11 +6,11 @@ import { Slot } from "radix-ui"
 /* Buttons (design-system §7): primary (one per view), ink, ghost, quiet, danger, danger-ghost, ok; sm/md/lg/xl; icon.
    Press = scale .98 (instant), hover colour (fast), focus = glow ring. */
 const buttonVariants = cva(
-  "group/button relative inline-flex shrink-0 items-center justify-center gap-2 rounded-md border border-transparent text-sm font-semibold whitespace-nowrap outline-none select-none transition-[background-color,box-shadow,transform,border-color,color] duration-(--d-fast) ease-standard active:scale-[.98] focus-visible:shadow-glow disabled:pointer-events-none disabled:opacity-45 aria-disabled:pointer-events-none aria-disabled:opacity-45 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-[18px] [&_svg]:stroke-[1.75]",
+  "group/button relative inline-flex shrink-0 items-center justify-center gap-2 rounded-md border border-transparent text-sm font-semibold whitespace-nowrap outline-none select-none transition-[background-color,box-shadow,transform,border-color,color] duration-(--d-fast) ease-standard active:scale-[.98] focus-visible:shadow-focus disabled:pointer-events-none disabled:opacity-45 aria-disabled:pointer-events-none aria-disabled:opacity-45 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-[18px] [&_svg]:stroke-[1.75]",
   {
     variants: {
       variant: {
-        primary: "bg-brand text-brand-on hover:bg-brand-400 hover:shadow-glow dark:hover:bg-brand-300",
+        primary: "bg-brand text-brand-on hover:bg-brand-hover hover:shadow-glow",
         ink: "bg-ink text-paper hover:bg-ink-2",
         ghost: "border-line-strong bg-transparent text-ink hover:bg-sunken aria-expanded:bg-sunken",
         quiet: "bg-transparent text-ink-2 hover:bg-sunken hover:text-ink aria-expanded:bg-sunken aria-expanded:text-ink",
@@ -20,7 +20,7 @@ const buttonVariants = cva(
         "ok-ghost": "border-transparent bg-ok-tint text-ok-ink hover:brightness-95",
         link: "h-auto! px-0! text-brand-text underline-offset-4 hover:underline",
         /* shadcn aliases, so generated components keep working */
-        default: "bg-brand text-brand-on hover:bg-brand-400 hover:shadow-glow dark:hover:bg-brand-300",
+        default: "bg-brand text-brand-on hover:bg-brand-hover hover:shadow-glow",
         outline: "border-line-strong bg-transparent text-ink hover:bg-sunken aria-expanded:bg-sunken",
         secondary: "bg-sunken text-ink hover:bg-line",
         destructive: "bg-danger text-white hover:brightness-95",

@@ -12,6 +12,7 @@ import { Input } from "@/components/ui/input";
 import { api } from "@/lib/api";
 import type { AdminMe, TwoFactorSetup } from "@/lib/api/admin-types";
 import { aqk, errorText } from "./use-admin";
+import { BRAND } from "@contentbee/shared/brand";
 
 /** A QR code drawn as one SVG path: dark modules on white, whatever the theme (phones scan it from the screen). */
 export function QrCode({ value, label, size = 184 }: { value: string; label: string; size?: number }) {
@@ -71,8 +72,8 @@ export function TwoFactorSetupScreen({ me }: { me: AdminMe }) {
   };
   const downloadCodes = () => {
     if (!setup) return;
-    const url = URL.createObjectURL(new Blob([`ContentBee backup codes for ${me.user.email}\nEach code works once.\n\n${setup.backupCodes.join("\n")}\n`], { type: "text/plain" }));
-    const a = Object.assign(document.createElement("a"), { href: url, download: "contentbee-backup-codes.txt" });
+    const url = URL.createObjectURL(new Blob([`${BRAND.name} backup codes for ${me.user.email}\nEach code works once.\n\n${setup.backupCodes.join("\n")}\n`], { type: "text/plain" }));
+    const a = Object.assign(document.createElement("a"), { href: url, download: `${BRAND.slug}-backup-codes.txt` });
     a.click();
     URL.revokeObjectURL(url);
   };
@@ -80,7 +81,7 @@ export function TwoFactorSetupScreen({ me }: { me: AdminMe }) {
   if (!setup)
     return (
       <TwoStepFrame>
-        <ShieldCheck className="mb-3 size-9 text-brand-600" aria-hidden />
+        <ShieldCheck className="mb-3 size-9 text-brand-strong" aria-hidden />
         <h1 className="type-page-title">Set up two-step login</h1>
         <p className="mt-2 text-sm text-muted-foreground">
           Staff accounts need a code from an authenticator app (Google Authenticator, Microsoft Authenticator, 1Password, Authy and others) at every sign-in and again every 12 hours here. It takes a minute.
@@ -143,7 +144,7 @@ export function TwoFactorSetupScreen({ me }: { me: AdminMe }) {
           </Button>
         </div>
         <label className="mt-3 flex items-center gap-2 text-[13px]">
-          <input type="checkbox" checked={saved} onChange={(e) => setSaved(e.target.checked)} className="size-4 accent-[var(--brand-600)]" />
+          <input type="checkbox" checked={saved} onChange={(e) => setSaved(e.target.checked)} className="size-4 accent-brand" />
           I saved my backup codes
         </label>
       </section>
@@ -154,7 +155,7 @@ export function TwoFactorSetupScreen({ me }: { me: AdminMe }) {
           confirm.mutate();
         }}
       >
-        <CodeField id={`${ids}-code`} value={code} onChange={setCode} label="Code from the app" hint="The 6 digits the app shows for ContentBee now." />
+        <CodeField id={`${ids}-code`} value={code} onChange={setCode} label="Code from the app" hint={`The 6 digits the app shows for ${BRAND.name} now.`} />
         {confirm.error ? <p role="alert" className="text-[13px] text-danger-ink">{errorText(confirm.error)}</p> : null}
         <div>
           <Button type="submit" loading={confirm.isPending} disabled={!saved || code.replace(/\s/g, "").length < 6}>
@@ -179,7 +180,7 @@ export function TwoFactorVerifyScreen() {
   });
   return (
     <TwoStepFrame>
-      <ShieldCheck className="mb-3 size-9 text-brand-600" aria-hidden />
+      <ShieldCheck className="mb-3 size-9 text-brand-strong" aria-hidden />
       <h1 className="type-page-title">Enter your two-step code</h1>
       <p className="mt-2 text-sm text-muted-foreground">The admin area asks for a code from your authenticator app at sign-in and again every 12 hours.</p>
       <form

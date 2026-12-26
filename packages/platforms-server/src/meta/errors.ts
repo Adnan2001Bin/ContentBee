@@ -1,6 +1,7 @@
 /* Meta's error codes → the engine's four classes (jobs.md §5). Codes from Meta's error-handling and rate-limit guides
    and the Instagram publishing error reference (checked 2026-12-13). The engine decides retries from the class only;
    the sentence is for the owner. Unknown codes are transient (the engine stops after its tries). */
+import { BRAND } from "@contentbee/shared/brand";
 import type { PublishErrorClass, PublishResult } from "@contentbee/shared/platforms/types";
 import { RATE_LIMITED } from "@contentbee/shared/rules/publishing";
 import { GraphError } from "./graph";
@@ -57,7 +58,7 @@ export function mapGraphError(err: GraphError): Mapped {
 export function reasonFor(name: string, m: Mapped, err: GraphError): string {
   switch (m.errorClass) {
     case "auth":
-      return m.code === "permission_missing" ? `${name} didn't give ContentBee permission to post. Reconnect ${name} and allow posting.` : `${name} access has ended. Reconnect ${name} and try again.`;
+      return m.code === "permission_missing" ? `${name} didn't give ${BRAND.name} permission to post. Reconnect ${name} and allow posting.` : `${name} access has ended. Reconnect ${name} and try again.`;
     case "permanent":
       return `${name} refused the post${m.why ? `: ${m.why}` : err.userMessage ? `: ${err.userMessage}` : ""}. Nothing was posted.`;
     default:

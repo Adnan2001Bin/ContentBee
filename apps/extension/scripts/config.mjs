@@ -35,12 +35,32 @@ export function resolveConfig(o) {
   return { mode, apiOrigin, wsOrigin, hostPermission: `${apiOrigin}/*`, publicKey };
 }
 
-/** The manifest. `store` = the Chrome Web Store package (never has `key`). */
-export function manifestFor(cfg, version, { store = false } = {}) {
+/**
+ * The brand's words and colours in a static file (texts, popup page and styles): {{name}}, {{extension}}, … An unknown
+ * word stops the build, so a typing mistake never reaches the popup.
+ * @param {string} text
+ * @param {typeof import("../../../packages/shared/src/brand").BRAND} brand
+ */
+export function fillBrand(text, brand) {
+  const { colors } = brand;
+  const words = {
+    name: brand.name, extension: brand.extension, code: brand.code,
+    primary: colors.primary, accent: colors.accent, ink: colors.ink, background: colors.background,
+    darkPrimary: colors.dark.primary, darkInk: colors.dark.ink, darkBackground: colors.dark.background,
+  };
+  return text.replace(/\{\{(\w+)\}\}/g, (_, word) => {
+    if (!(word in words)) throw new Error(`Unknown brand word {{${word}}}.`);
+    return words[word];
+  });
+}
+
+/** The manifest (its name and description are the `ext…` texts of _locales). `store` = the Chrome Web Store package
+ *  (never has `key`). */
+export function manifestFor(cfg, version, { store = false, brand }) {
   const m = {
     manifest_version: 3,
     name: "__MSG_extName__",
-    short_name: "ContentBee",
+    short_name: brand.name,
     description: "__MSG_extDescription__",
     version,
     version_name: cfg.mode === "dev" ? `${version} dev` : version,
@@ -49,7 +69,7 @@ export function manifestFor(cfg, version, { store = false } = {}) {
     icons: { 16: "icons/icon16.png", 32: "icons/icon32.png", 48: "icons/icon48.png", 128: "icons/icon128.png" },
     action: { default_popup: "popup.html", default_title: "__MSG_extName__", default_icon: { 16: "icons/icon16.png", 32: "icons/icon32.png" } },
     background: { service_worker: "background.js", type: "module" },
-    // debugger: only to keep ContentBee's own job tab rendering while it is behind other windows (owner decision
+    // debugger: only to keep the extension's own job tab rendering while it is behind other windows (owner decision
     // 2026-12-22; three Emulation/Page commands, see src/tabs.ts).
     // background (R0, owner decision 2026-12-22): the browser starts at sign-in and keeps running with its windows
     // closed (when "Continue running background apps" is on), so posts go out without an open window.

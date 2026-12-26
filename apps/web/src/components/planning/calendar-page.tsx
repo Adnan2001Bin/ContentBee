@@ -18,7 +18,7 @@ import { NativeSelect } from "@/components/ui/native-select";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Segmented } from "@/components/ui/segmented";
 import { Skeleton } from "@/components/ui/skeleton";
-import { ErrorState, HexLoader } from "@/components/ui/states";
+import { ErrorState, BerryLoader } from "@/components/ui/states";
 import { api } from "@/lib/api";
 import { useAnalytics, useCampaigns, usePosts, useProducts, useRegionFmt, useWorkPlatforms, useWorkspace } from "@/lib/api/hooks";
 import { GuardedButton, useWriteGuard } from "@/components/billing/write-guard";
@@ -212,7 +212,7 @@ export function CalendarPage() {
         <section className="overflow-hidden rounded-xl border border-line bg-surface shadow-sm">
           <WeekHead days={days} fmt={fmt} holidayOn={holidayOn} />
           <div className="flex flex-col items-center gap-2 px-6 py-16 text-center">
-            <svg className="mb-2 h-20 w-24" viewBox="0 0 96 80" aria-hidden><rect x="14" y="14" width="68" height="56" rx="10" fill="var(--sunken)" stroke="var(--line-strong)" strokeWidth="2" /><path d="M14 30h68" stroke="var(--line-strong)" strokeWidth="2" /><path d="M48 38l9 5.2v10.4L48 59l-9-5.4V43.2z" fill="var(--brand-tint-2)" stroke="var(--brand)" strokeWidth="2" /></svg>
+            <svg className="mb-2 h-20 w-24" viewBox="0 0 96 80" aria-hidden><rect x="14" y="14" width="68" height="56" rx="10" fill="var(--sunken)" stroke="var(--line-strong)" strokeWidth="2" /><path d="M14 30h68" stroke="var(--line-strong)" strokeWidth="2" /><circle cx="48" cy="49.5" r="10" fill="var(--brand-tint-2)" stroke="var(--brand)" strokeWidth="2" /></svg>
             <h2 className="type-section-title">No posts planned for this week</h2>
             <p className="text-sm text-muted-foreground">Let the AI plan it. You approve every post.</p>
             <GuardedButton className="mt-2" onClick={() => generate(at)}><Sparkles aria-hidden />Generate this week</GuardedButton>
@@ -240,11 +240,11 @@ export function CalendarPage() {
                         onDragOver={(e) => { if (!past && e.dataTransfer.types.includes("text/plain")) { e.preventDefault(); if (over !== key) setOver(key); } }}
                         onDragLeave={() => setOver((o) => (o === key ? null : o))}
                         onDrop={(e) => !past && onDrop(e, d, h)}
-                        style={drag && !past ? ({ background: `color-mix(in srgb, var(--brand-500) ${Math.round(bt * 0.32)}%, transparent)` } as CSSProperties) : undefined}
+                        style={drag && !past ? ({ background: `color-mix(in srgb, var(--brand) ${Math.round(bt * 0.32)}%, transparent)` } as CSSProperties) : undefined}
                         className={cn(
                           "relative flex min-h-[64px] flex-col gap-1 border-b border-l border-line/60 p-[3px] transition-colors duration-(--d-fast)",
                           past && "bg-[repeating-linear-gradient(-45deg,transparent_0_7px,color-mix(in_srgb,var(--sunken)_70%,transparent)_7px_8px)]",
-                          over === key && "outline-2 -outline-offset-[3px] outline-brand-600 outline-dashed",
+                          over === key && "outline-2 -outline-offset-[3px] outline-brand-strong outline-dashed",
                         )}
                       >
                         {key === nowKey && (
@@ -456,7 +456,7 @@ function GenerateDialog({ date, fmt, onClose }: { date: string | null; fmt: Regi
     <Dialog open={!!date} onOpenChange={(o) => !o && onClose(false)}>
       <DialogContent className="w-[min(460px,calc(100vw-32px))] p-7" showCloseButton={false}>
         <div className="flex items-center gap-4">
-          <HexLoader label="AI is planning" />
+          <BerryLoader label="AI is planning" />
           <div>
             <div className="type-eyebrow">AI is planning</div>
             <DialogTitle className="type-section-title">{days.length ? `${fmt.date(days[0], { day: "numeric", month: "short" })} – ${fmt.date(days[6], { day: "numeric", month: "short" })}` : ""}</DialogTitle>

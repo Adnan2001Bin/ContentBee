@@ -1,4 +1,5 @@
 /* Shared mock API helpers: errors, delays, forced scenario states. */
+import { BRAND } from "@contentbee/shared/brand";
 import { ApiError } from "@contentbee/shared/contract";
 import { ADMIN_TEXT } from "@contentbee/shared/rules/admin-permissions";
 import { viewAs } from "@/lib/view-as";
@@ -58,7 +59,7 @@ export async function write<T>(change: () => T | Promise<T>, opts: { admin?: boo
 }
 
 /** Writes the scenario panel can force (sign-in, AI actions): forced "loading" never answers and forced "error" fails like a network problem. */
-export async function authWrite<T>(change: () => T | Promise<T>, errorMessage = "We couldn't reach ContentBee right now. Please try again in a moment."): Promise<T> {
+export async function authWrite<T>(change: () => T | Promise<T>, errorMessage = `We couldn't reach ${BRAND.name} right now. Please try again in a moment.`): Promise<T> {
   refuseWhileViewing();
   const forced = useScenario.getState().forced;
   if (forced === "loading") return NEVER();

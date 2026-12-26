@@ -5,6 +5,7 @@
    ledger and cost the customer nothing, so no provider is asked. */
 import { auditRepo, billingRepo, withWorkspace, workspacesRepo } from "@contentbee/db";
 import { uuidv7 } from "@contentbee/config";
+import { BRAND } from "@contentbee/shared/brand";
 import * as F from "@contentbee/shared/fixtures";
 import { billingDay, SUPPORT_LABEL, supportText, type SubStatus } from "@contentbee/shared/rules/billing";
 import { refundAmount, supportActions, type SupportActions } from "@contentbee/shared/rules/support-billing";
@@ -67,7 +68,7 @@ export async function supportCancel(d: BillingDeps, workspaceId: string): Promis
     run: async () => {
       await providerCall(() => d.provider.cancel(sub.providerSubscriptionId!));
       await note(d, workspaceId, "billing.cancel", "Cancelled the plan (it ends at the end of the period)");
-      await tell(d, workspaceId, { text: supportText.canceled(end ? day(end) : "the end of the period"), subject: "Your ContentBee plan was cancelled", email: true });
+      await tell(d, workspaceId, { text: supportText.canceled(end ? day(end) : "the end of the period"), subject: `Your ${BRAND.name} plan was cancelled`, email: true });
     },
   };
 }
@@ -80,7 +81,7 @@ export async function supportResume(d: BillingDeps, workspaceId: string): Promis
     run: async () => {
       await providerCall(() => d.provider.resume(sub.providerSubscriptionId!));
       await note(d, workspaceId, "billing.resume", "Kept the plan");
-      await tell(d, workspaceId, { text: supportText.resumed(plan.name), subject: "Your ContentBee plan continues", email: true });
+      await tell(d, workspaceId, { text: supportText.resumed(plan.name), subject: `Your ${BRAND.name} plan continues`, email: true });
     },
   };
 }
@@ -109,7 +110,7 @@ export async function supportGrantPosts(d: BillingDeps, workspaceId: string, pos
         await billingRepo.addCredit(s, { delta: posts, reason: "adjust", ref, at: d.clock.now() });
         await auditRepo.append(s, { actorMemberId: null, actorLabel: SUPPORT_LABEL, via: "system", action: "billing.posts_given", detail: { what: `Added ${posts} extra post${posts === 1 ? "" : "s"}` } });
       });
-      await tell(d, workspaceId, { text: supportText.credits(posts), subject: "Extra posts from ContentBee", email: false });
+      await tell(d, workspaceId, { text: supportText.credits(posts), subject: `Extra posts from ${BRAND.name}`, email: false });
     },
   };
 }

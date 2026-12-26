@@ -188,7 +188,7 @@ describe.skipIf(!run)("A6 browser-test fixes", () => {
         q.bot!.deliver = deliver;
       }
       expect(await count()).toBe(n + 1);
-      expect(lastText(t, "owner")).toMatch(/Check the post in ContentBee/);
+      expect(lastText(t, "owner")).toMatch(/Check the post in TrendBerry/);
       expect(await withSystem(q.db.db, (s) => systemRepo.telegramUpdateState(s, body.update_id))).toMatchObject({ state: "failed", stage: "acting" });
       // Telegram resends it: answered, never run again
       expect((await webhook(q, body)).json()).toEqual({ ok: true, duplicate: true });
@@ -205,7 +205,7 @@ describe.skipIf(!run)("A6 browser-test fixes", () => {
       await withSystem(q.db.db, (s) => systemRepo.markTelegramUpdate(s, body.update_id, "acting"));
       expect(await q.tgQueue!.runNext()).toBe("failed");
       expect((await post(t, p.id)).scheduledAt).toBe(TOMORROW);
-      expect(lastText(t, "owner")).toMatch(/Check the post in ContentBee/);
+      expect(lastText(t, "owner")).toMatch(/Check the post in TrendBerry/);
     });
 
     it("giving up on a message that never got to act says so; nothing changed", async () => {

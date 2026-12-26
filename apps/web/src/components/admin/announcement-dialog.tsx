@@ -151,7 +151,7 @@ function WorkspacePicker({ value, onChange, error }: { value: { id: string; name
         <ul className="divide-y divide-line rounded-md border border-line" aria-label="Workspaces found">
           {list.data.items.slice(0, 5).map((w) => (
             <li key={w.id}>
-              <button type="button" onClick={() => onChange({ id: w.id, name: adminWorkspaceName(w) })} className="flex w-full items-baseline justify-between gap-3 px-3 py-2 text-left text-sm outline-none hover:bg-sunken focus-visible:shadow-glow">
+              <button type="button" onClick={() => onChange({ id: w.id, name: adminWorkspaceName(w) })} className="flex w-full items-baseline justify-between gap-3 px-3 py-2 text-left text-sm outline-none hover:bg-sunken focus-visible:shadow-focus">
                 <b className="min-w-0 truncate">{adminWorkspaceName(w)}</b>
                 <span className="min-w-0 truncate text-xs text-muted-foreground">{w.owner?.email}</span>
               </button>

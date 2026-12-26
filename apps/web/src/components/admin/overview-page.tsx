@@ -11,6 +11,7 @@ import { pagesFor } from "./admin-shell";
 import { DayBars } from "./day-bars";
 import { AdminHeader, fmtDateTime, fmtMoney, fmtNumber, Tile } from "./ui";
 import { allowed, useAdminMe, useAdminOverview } from "./use-admin";
+import { BRAND } from "@contentbee/shared/brand";
 
 /** New sign-ups per day (UTC days), the last 30 days. */
 export function SignUpBars({ daily, height }: { daily: AdminOverview["signUps"]["daily"]; height?: number }) {
@@ -43,7 +44,7 @@ export function AdminOverviewPage() {
   if (!me || !canSee) return null;
   return (
     <>
-      <AdminHeader title="Overview" sub={q.data ? `As of ${fmtDateTime(q.data.at)}` : "How ContentBee is doing"} />
+      <AdminHeader title="Overview" sub={q.data ? `As of ${fmtDateTime(q.data.at)}` : `How ${BRAND.name} is doing`} />
       {q.isPending ? (
         <div className="grid grid-cols-2 gap-3 lg:grid-cols-4" aria-busy="true">
           {Array.from({ length: 8 }, (_, i) => (

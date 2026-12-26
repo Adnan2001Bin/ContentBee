@@ -48,11 +48,11 @@ test("sign up creates the account and its workspace, then onboarding runs to the
   await expect(page.getByRole("heading", { level: 1, name: "Approve posts from your phone" })).toBeVisible();
   await page.getByRole("button", { name: "I've sent the code" }).click();
   await next(page).click();
-  await expect(page.getByRole("heading", { level: 1, name: "How much should ContentBee do alone?" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: "How much should TrendBerry do alone?" })).toBeVisible();
   await next(page).click();
   await expect(page.getByRole("heading", { level: 1, name: "Your first week is ready" })).toBeVisible({ timeout: 15_000 });
   // (A5 re-test) Telegram wasn't linked, so the plan doesn't promise it.
-  await expect(page.getByText("Each one waits for your approval in ContentBee before it goes out.")).toBeVisible();
+  await expect(page.getByText("Each one waits for your approval in TrendBerry before it goes out.")).toBeVisible();
   await expect(page.getByText(/comes to you on Telegram/)).toHaveCount(0);
   await page.getByRole("link", { name: "Go to my dashboard" }).click();
   await expect(page.getByRole("heading", { level: 1, name: /^Good (morning|afternoon|evening), Lena$/ })).toBeVisible();

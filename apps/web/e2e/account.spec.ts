@@ -158,7 +158,7 @@ test.describe("billing", () => {
 
     const dl = page.waitForEvent("download");
     await page.getByRole("button", { name: "Download all" }).click();
-    expect((await dl).suggestedFilename()).toBe("contentbee-invoices.csv");
+    expect((await dl).suggestedFilename()).toBe("trendberry-invoices.csv");
   });
 
   test("(B11a) sign-up → plan page → test checkout → trial → Billing shows days left; cancel the trial", async ({ page }) => {

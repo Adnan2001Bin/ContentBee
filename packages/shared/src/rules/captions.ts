@@ -21,6 +21,7 @@ import { allowedSizes, announcesOffer, asciiDigits, ctaAsks, linkCta, PERCENT, p
 import { allLanguageFacts } from "../markets/language-facts";
 import { isSoftware } from "./business-kind";
 import type { CapScope } from "./ai";
+import { BRAND } from "../brand";
 
 /** One caption the AI offered (code-checked). `text` is what goes in the caption box. */
 export type CaptionOption = { text: string; reason: string };
@@ -435,7 +436,7 @@ export function fallbackReason(f: AiFallback, scope?: CapScope | null): string {
   if (f === "cap") {
     if (scope === "day") return "today's AI budget is used up (it resets tomorrow)";
     if (scope === "month") return "this month's AI budget is used up (it resets at the start of next month)";
-    if (scope === "global") return "ContentBee's AI is paused for now (its shared budget is used up)";
+    if (scope === "global") return `${BRAND.name}'s AI is paused for now (its shared budget is used up)`;
     return "the AI budget is used up";
   }
   if (f === "off") return "the AI is off";

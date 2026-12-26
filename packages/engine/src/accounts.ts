@@ -4,6 +4,7 @@
    account's token is encrypted again, bound to that account. The browser never sees a token. */
 import { createHash } from "node:crypto";
 import { accountsRepo, billingRepo, notificationsRepo, systemRepo, withSystem, withWorkspace } from "@contentbee/db";
+import { BRAND } from "@contentbee/shared/brand";
 import { trialRefusedText } from "@contentbee/shared/rules/billing";
 import { registry } from "@contentbee/shared/platforms/registry";
 import { browserOnly } from "@contentbee/shared/rules/browser-route";
@@ -63,7 +64,7 @@ async function platformLogin(e: Engine, platform: PlatformId, state: string, cod
   try {
     return await e.adapters.get(platform).handleCallback(code, state);
   } catch (err) {
-    if ((err as Error).name === "PermissionDeniedError") throw new EngineError("permission_denied", `You didn't allow ContentBee to post on ${nameOf(platform)}. Nothing was connected.`);
+    if ((err as Error).name === "PermissionDeniedError") throw new EngineError("permission_denied", `You didn't allow ${BRAND.name} to post on ${nameOf(platform)}. Nothing was connected.`);
     e.log.warn({ err: { name: (err as Error).name, message: (err as Error).message }, platform }, "platform login failed");
     throw new EngineError("invalid", "The login didn't finish. Please try connecting again.");
   }

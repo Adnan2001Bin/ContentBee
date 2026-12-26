@@ -14,6 +14,7 @@
 import { uuidv7, type ImagesConfig } from "@contentbee/config";
 import { auditRepo, automationRepo, mediaRepo, postsRepo, productsRepo, withWorkspace, workspacesRepo, type ScopedTx } from "@contentbee/db";
 import { checkProduct, composeCard, composeFramed, composeScene, CutoutEmpty, cutoutFromMask, edgeContact, photoForCutout, type Composed, type ObjectStore, type Overlays, type TextStyle } from "@contentbee/media";
+import { BRAND } from "@contentbee/shared/brand";
 import { registry } from "@contentbee/shared/platforms/registry";
 import type { PlatformId } from "@contentbee/shared/platforms/types";
 import { languages } from "@contentbee/shared/markets/languages";
@@ -528,7 +529,7 @@ async function saveImage(rt: ImageRuntime, ref: CallRef, postId: string, image: 
     for (const x of old) await mediaRepo.softDelete(s, x.mediaId, now);
     await postsRepo.setImage(s, postId, image);
     const what = image.kind === "card" ? `Made a template card for “${r.title}”` : `Made a new image for “${r.title}” (${image.kind === "scene" ? "product on a new background" : "product photo framed"})`;
-    await auditRepo.append(s, { actorMemberId: ref.memberId, actorLabel: "ContentBee", via, action: "post.image", targetType: "post", targetId: postId, detail: { what } });
+    await auditRepo.append(s, { actorMemberId: ref.memberId, actorLabel: BRAND.name, via, action: "post.image", targetType: "post", targetId: postId, detail: { what } });
     const q = (await postsRepo.latestQuality(s, [postId])).get(postId);
     if (q) {
       const rule = await ruleGate(s, postId);

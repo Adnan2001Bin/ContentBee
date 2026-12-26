@@ -79,17 +79,17 @@ test("link a chat with the code on the Telegram page, then a test message", asyn
   await logIn(page, EDITOR);
   await page.goto("/app/telegram");
   await expect(page.getByText("Not linked yet")).toBeVisible();
-  await expect(page.getByText("@ContentBeeE2eBot").first()).toBeVisible();
+  await expect(page.getByText("@TrendBerryE2eBot").first()).toBeVisible();
   const code = page.getByTestId("telegram-code");
-  await expect(code).toHaveText(/^BEE-[A-Z0-9]{6}$/);
-  await expect(page.getByRole("link", { name: "Open Telegram" })).toHaveAttribute("href", /^https:\/\/t\.me\/ContentBeeE2eBot\?start=BEE-/);
+  await expect(code).toHaveText(/^TB-[A-Z0-9]{6}$/);
+  await expect(page.getByRole("link", { name: "Open Telegram" })).toHaveAttribute("href", /^https:\/\/t\.me\/TrendBerryE2eBot\?start=TB-/);
   await say(page, 990001, `/start ${await code.textContent()}`);
   // the page notices by itself
   await expect(page.getByRole("button", { name: "Send me a test message" })).toBeVisible({ timeout: 15_000 });
   await expect(page.getByRole("log", { name: "Chat" })).toContainText("Linked to");
   await page.getByRole("button", { name: "Send me a test message" }).click();
-  await expect(page.getByRole("log", { name: "Chat" })).toContainText("This is a test from ContentBee");
-  expect((await sent(page, 990001)).at(-1)?.text).toMatch(/This is a test from ContentBee/);
+  await expect(page.getByRole("log", { name: "Chat" })).toContainText("This is a test from TrendBerry");
+  expect((await sent(page, 990001)).at(-1)?.text).toMatch(/This is a test from TrendBerry/);
 });
 
 test("approve and reject from Telegram: the app shows both", async ({ page }) => {
@@ -152,7 +152,7 @@ test("(V1) Telegram: a Reel with the owner's video is sent as the video with App
 
 /* A6: normal messages go to the chat agent (the e2e server's FakeLlm stands in for the model), which picks one action
    among the member's tools; code checks it and acts through the same services. */
-test.describe("talking to ContentBee (A6)", () => {
+test.describe("talking to TrendBerry (A6)", () => {
   test.beforeEach(async ({ page }) => {
     await page.request.post("/v1/test/telegram/reset-limits");
   });

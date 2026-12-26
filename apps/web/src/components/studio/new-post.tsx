@@ -97,7 +97,7 @@ export function NewPost() {
                 <label className="flex flex-col gap-1.5 text-sm font-semibold">What is the post about?
                   <textarea value={brief} onChange={(e) => setBrief(e.target.value)} rows={3} maxLength={200} autoFocus
                     placeholder={w.post.brief}
-                    className="rounded-md border border-line-strong bg-surface px-3.5 py-3 text-[15px] font-normal outline-none focus:border-ink focus-visible:shadow-glow" />
+                    className="rounded-md border border-line-strong bg-surface px-3.5 py-3 text-[15px] font-normal outline-none focus:border-ink focus-visible:shadow-focus" />
                 </label>
               )}
               {start === "product" && (

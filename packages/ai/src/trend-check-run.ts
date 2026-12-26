@@ -9,6 +9,7 @@
    check is audited (`trends.check`) with what it decided and why. A run that fails unexpectedly gives its window back. */
 import type { Clock } from "@contentbee/config";
 import { accountsRepo, billingRepo, analyticsRepo, auditRepo, automationRepo, campaignsRepo, learningRepo, postsRepo, productsRepo, researchRepo, trendsRepo, withSystem, withWorkspace, workspacesRepo, type Db, type ScopedTx } from "@contentbee/db";
+import { BRAND } from "@contentbee/shared/brand";
 import { countryCode } from "@contentbee/shared/markets/holidays";
 import { gridsWithStart } from "@contentbee/shared/markets/best-times";
 import { markets } from "@contentbee/shared/markets/registry";
@@ -202,7 +203,7 @@ export async function trendCheckRun(d: TrendCheckDeps, ref: TrendCheckRef, windo
   const checkId = claim.row.id;
   try {
     const f = await withWorkspace(d.db, ref.workspaceId, (s) => loadTrendCheck(s, now));
-    const audit = (s: ScopedTx, what: string, postId?: string) => auditRepo.append(s, { actorMemberId: ref.memberId, actorLabel: "ContentBee", via: "ai", action: "trends.check", ...(postId ? { targetType: "post", targetId: postId } : {}), detail: { what, window, via: o.via ?? "schedule" } });
+    const audit = (s: ScopedTx, what: string, postId?: string) => auditRepo.append(s, { actorMemberId: ref.memberId, actorLabel: BRAND.name, via: "ai", action: "trends.check", ...(postId ? { targetType: "post", targetId: postId } : {}), detail: { what, window, via: o.via ?? "schedule" } });
     const candidates = f.candidates.map((c) => ({ key: c.key, strength: c.strength, weak: c.weak, posts: c.posts, share: c.share, readAt: c.readAt }));
     const none = async (skip: TrendCheckSkip, by: "ai" | "rules" = "rules"): Promise<TrendCheckResult> => {
       const text = TREND_CHECK_WHY[skip];

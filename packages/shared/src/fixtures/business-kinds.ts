@@ -7,6 +7,7 @@
    type's name. Data only. "{product}" stands for the product's name. */
 import type { CampaignType } from "../rules/campaign-plan";
 import type { BillingPeriod, LinkKind, ProductKind } from "../types";
+import { BRAND } from "../brand";
 
 export type KindWords = {
   /** The Business brain tab and the summary's row. */
@@ -194,7 +195,7 @@ export const businessKinds: Record<ProductKind, BusinessKind> = {
         nameError: "Give the product a name.",
         type: "Product type",
         price: "Price",
-        priceHint: "Type the price. ContentBee never guesses prices.",
+        priceHint: `Type the price. ${BRAND.name} never guesses prices.`,
         billing: "",
         description: "Product description",
         descriptionExample: "What would a customer want to know?",

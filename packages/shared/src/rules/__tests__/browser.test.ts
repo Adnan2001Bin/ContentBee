@@ -75,12 +75,12 @@ describe("protocol", () => {
 
 describe("pairing codes", () => {
   it("format and what people type", () => {
-    expect(formatPairCode("ABCD2345")).toBe("CB-ABCD-2345");
-    expect(normalisePairCode("CB-ABCD-2345")).toBe("ABCD2345");
-    expect(normalisePairCode("cb abcd 2345")).toBe("ABCD2345");
+    expect(formatPairCode("ABCD2345")).toBe("TB-ABCD-2345");
+    expect(normalisePairCode("TB-ABCD-2345")).toBe("ABCD2345");
+    expect(normalisePairCode("tb abcd 2345")).toBe("ABCD2345");
     expect(normalisePairCode("abcd-2345")).toBe("ABCD2345");
-    expect(normalisePairCode("CBCD2345")).toBe("CBCD2345"); // a code starting with C B, typed without the prefix
-    expect(normalisePairCode("CB-CBCD-2345")).toBe("CBCD2345");
+    expect(normalisePairCode("TBCD2345")).toBe("TBCD2345"); // a code starting with T B, typed without the prefix
+    expect(normalisePairCode("TB-TBCD-2345")).toBe("TBCD2345");
     expect(normalisePairCode("ABCD-234O")).toBeNull(); // O and 0, I and 1 are never used
     expect(normalisePairCode("ABC")).toBeNull();
   });

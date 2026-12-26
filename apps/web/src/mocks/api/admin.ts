@@ -3,6 +3,7 @@
    per call), reasons on every change, the role rules from shared/rules/admin-permissions.ts, and an admin audit row for
    every change and every sensitive read. Two-step codes: any 6 digits except 000000, or one of the backup codes.
    (AD2) The business pages (billing, plans, AI usage, system health, settings) are in admin-business.ts. */
+import { BRAND } from "@contentbee/shared/brand";
 import * as F from "@contentbee/shared/fixtures";
 import {
   ALL_PERMISSIONS, grantProblem, LAST_SUPER_ADMIN_TEXT, leavesNoSuperAdmin, outranksProblem, roleDeleteProblem, roleEditProblem, rolePermissions, TOTP_ISSUER, VIEW_AS_MINUTES,
@@ -249,7 +250,7 @@ export const adminApi = {
       audit("privacy.export", "privacy.exported", "user", u.id, u.email, why);
       const d = userDetail(u);
       const file = { exportedAt: new Date(now()).toISOString(), user: { id: u.id, name: u.name, email: u.email, emailVerified: u.emailVerified, createdAt: d.createdAt }, logins: u.methods.map((m) => ({ provider: m })), memberships: d.memberships };
-      return { text: JSON.stringify(file, null, 2), filename: `contentbee-account-${u.id}.json` };
+      return { text: JSON.stringify(file, null, 2), filename: `${BRAND.slug}-account-${u.id}.json` };
     });
     return { blob: new Blob([f.text], { type: "application/json" }), filename: f.filename };
   },

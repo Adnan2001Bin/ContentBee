@@ -37,7 +37,7 @@ describe("onboarding step 2: voice", () => {
   it("asks for the tone only: no logo upload, no switch, no colour pickers", async () => {
     await openStep(2);
     expect(screen.getByRole("heading", { level: 1, name: "How your posts should sound" })).toBeInTheDocument();
-    expect(screen.getByText("ContentBee writes every caption in this voice. You can change it later in Business brain.")).toBeInTheDocument();
+    expect(screen.getByText("TrendBerry writes every caption in this voice. You can change it later in Business brain.")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Step 2: Voice" })).toHaveAttribute("aria-current", "step");
     const tones = within(screen.getByRole("radiogroup", { name: "Tone of voice" })).getAllByRole("radio");
     expect(tones.map((t) => t.textContent)).toHaveLength(getDb().onboarding.tones.length);

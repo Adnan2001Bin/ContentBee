@@ -3,6 +3,7 @@
    code applies to what the AI suggests from a product photo. Pure functions. */
 import { normalizeHex } from "./brand-colors";
 import { instantToWallTime, wallTimeToInstant } from "./format";
+import { BRAND } from "../brand";
 
 export type CapScope = "day" | "month" | "global";
 export const NOTICE_LEVELS = [80, 100] as const;
@@ -36,12 +37,12 @@ export function noticeLevel(spentMicros: number, capMicros: number): NoticeLevel
 export function capMessage(scope: CapScope): string {
   if (scope === "day") return "Today's AI budget for this workspace is used up. AI features come back tomorrow; everything else keeps working.";
   if (scope === "month") return "This month's AI budget for this workspace is used up. Everything else keeps working, and approved posts still go out.";
-  return "AI features are paused for now because ContentBee's AI budget is used up. Everything else keeps working.";
+  return `AI features are paused for now because ${BRAND.name}'s AI budget is used up. Everything else keeps working.`;
 }
 
 /** The in-app and Telegram notice at 80% and 100%. */
 export function noticeText(scope: CapScope, level: NoticeLevel): string {
-  const what = scope === "day" ? "today's" : scope === "month" ? "this month's" : "ContentBee's shared";
+  const what = scope === "day" ? "today's" : scope === "month" ? "this month's" : `${BRAND.name}'s shared`;
   if (level === 100) return `You've used ${what} AI budget. AI features pause until it resets; templates and simple captions keep working, and approved posts still publish.`;
   return `You've used 80% of ${what} AI budget. AI features keep working until the budget is used up.`;
 }

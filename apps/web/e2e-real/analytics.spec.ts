@@ -37,14 +37,14 @@ test.describe("analytics (real API)", () => {
     const dl = page.waitForEvent("download");
     await page.getByRole("button", { name: "Export" }).click();
     const csv = await dl;
-    expect(csv.suggestedFilename()).toMatch(/^contentbee-results-30-days-\d{4}-\d{2}-\d{2}\.csv$/);
+    expect(csv.suggestedFilename()).toMatch(/^trendberry-results-30-days-\d{4}-\d{2}-\d{2}\.csv$/);
     const text = await readFile((await csv.path())!, "utf8");
     expect(text).toContain('"Metric","Value","Change","Change unit"');
     expect(text).toContain('"Instagram reach"');
     const pdf = page.waitForEvent("download");
     await page.getByRole("button", { name: "Weekly report" }).click();
     const file = await pdf;
-    expect(file.suggestedFilename()).toMatch(/^contentbee-weekly-report-\d{4}-\d{2}-\d{2}\.pdf$/);
+    expect(file.suggestedFilename()).toMatch(/^trendberry-weekly-report-\d{4}-\d{2}-\d{2}\.pdf$/);
     expect((await readFile((await file.path())!)).subarray(0, 5).toString()).toBe("%PDF-");
   });
 
@@ -69,7 +69,7 @@ test.describe("learning loop (A9, real API)", () => {
   test("Refresh runs the learning job: insights get explanations (the AI's, checked by code); the weekly report and lessons show", async ({ page }) => {
     await logIn(page, EDITOR);
     await page.goto("/app/analytics");
-    await expect(page.getByRole("region", { name: "What ContentBee learned from your team" })).toBeVisible();
+    await expect(page.getByRole("region", { name: "What TrendBerry learned from your team" })).toBeVisible();
     await expect(page.getByTestId("weekly-report")).toContainText("people reached");
     await page.getByRole("button", { name: "Refresh what the AI learned" }).click();
     await expect(page.getByText(/insights? explained|Up to date|Learned/).first()).toBeVisible({ timeout: 20_000 });

@@ -18,7 +18,7 @@ describe("next week from the region's week start", () => {
     expect(nextWeekStart("2026-04-04", "saturday")).toBe("2026-04-11"); // a Saturday
     expect(nextWeekStart("2026-04-10", "saturday")).toBe("2026-04-11");
   });
-  it("names a week by its first day whatever day of it is given (the button's key and ContentBee's are the same)", () => {
+  it("names a week by its first day whatever day of it is given (the button's key and TrendBerry's are the same)", () => {
     for (const d of days) expect(weekKey(d, "monday")).toBe("2026-04-13");
     expect(weekKey("2026-04-15", "sunday")).toBe("2026-04-12");
   });

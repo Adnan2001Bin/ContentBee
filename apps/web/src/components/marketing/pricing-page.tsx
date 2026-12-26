@@ -40,7 +40,7 @@ export function PricingPage() {
   return (
     <>
       <section className="relative overflow-hidden pt-12 pb-6 text-center md:pt-20" aria-labelledby="pricing-title">
-        <div className="hex-bg pointer-events-none absolute inset-0 [mask-image:radial-gradient(60%_70%_at_50%_20%,#000_20%,transparent_70%)]" aria-hidden />
+        <div className="berry-bg pointer-events-none absolute inset-0 [mask-image:radial-gradient(60%_70%_at_50%_20%,#000_20%,transparent_70%)]" aria-hidden />
         <div className="dawn-glow top-[180px] left-1/2 h-[380px]! w-[760px]! -translate-x-1/2 opacity-20!" aria-hidden />
         <div className="mk-wrap relative">
           <span className="h-in type-eyebrow">Pricing</span>
@@ -129,21 +129,21 @@ export function PricingPage() {
 
       <section className="pt-4 pb-24" aria-labelledby="pcta-title">
         <div className="mk-wrap">
-          <div className="relative overflow-hidden rounded-[28px] px-[22px] py-10 text-center text-[#1A1712] md:p-16" style={{ background: "var(--dawn)" }}>
-            <div className="hex-bg absolute inset-0" aria-hidden />
+          <div className="relative overflow-hidden rounded-[28px] px-[22px] py-10 text-center text-ink-fixed md:p-16" style={{ background: "var(--dawn)" }}>
+            <div className="berry-bg absolute inset-0" aria-hidden />
             <div className="relative">
-              <h2 id="pcta-title" className="mx-auto max-w-[720px] type-h2 text-[#1A1712]">
+              <h2 id="pcta-title" className="mx-auto max-w-[720px] type-h2 text-ink-fixed">
                 Not sure which plan? Try it free for {trial.days} days.
               </h2>
-              <p className="mx-auto mt-4 max-w-[520px] text-lg leading-7 text-[rgb(26_23_18/.78)]">Your first weekly plan is ready in about 6 minutes.</p>
+              <p className="mx-auto mt-4 max-w-[520px] text-lg leading-7 text-ink-fixed/80">Your first weekly plan is ready in about 6 minutes.</p>
               <div className="mt-8 flex flex-wrap justify-center gap-3">
-                <Button asChild size="xl" className="bg-[#1A1712] text-[#FBF9F4] hover:bg-[#2B2720]">
+                <Button asChild size="xl" className="bg-ink-fixed text-white hover:bg-ink-fixed/85">
                   <Link href={SIGNUP_HREF}>
                     Start free trial
                     <ArrowRight />
                   </Link>
                 </Button>
-                <Button asChild size="xl" variant="ghost" className="border-[rgb(26_23_18/.15)] bg-[rgb(255_255_255/.45)] text-[#1A1712] hover:bg-[rgb(255_255_255/.65)]">
+                <Button asChild size="xl" variant="ghost" className="border-ink-fixed/15 bg-[rgb(255_255_255/.45)] text-ink-fixed hover:bg-[rgb(255_255_255/.65)]">
                   <Link href="/#how">See how it works</Link>
                 </Button>
               </div>
@@ -257,7 +257,7 @@ function CompareTable({ plans, billing, period }: { plans: Plan[]; billing: Plan
       <span className="sr-only">Not included</span>
     </>
   );
-  const cell = (i: number) => cn("border-b border-line px-1 py-[11px] text-center text-ink-2 md:px-3 md:py-[13px]", i === pop && "bg-[color-mix(in_srgb,var(--brand-500)_5%,transparent)]");
+  const cell = (i: number) => cn("border-b border-line px-1 py-[11px] text-center text-ink-2 md:px-3 md:py-[13px]", i === pop && "bg-[color-mix(in_srgb,var(--brand)_5%,transparent)]");
   const group = (label: string) => (
     <tr>
       <th colSpan={plans.length + 1} scope="colgroup" className="border-b border-line-strong pt-7 pb-[13px] text-left text-xs font-bold tracking-[.06em] text-muted-foreground uppercase">

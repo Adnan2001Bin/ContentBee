@@ -28,6 +28,7 @@ import type { SoftwareFacts } from "./facts";
 import { cleanIdeas } from "./research";
 import { PLAN_FIRST_HOUR, PLAN_LAST_HOUR, PLAN_MAX_PER_DAY } from "./strategy";
 import { formatWord, leadingFormat, type SignalGroup } from "./trends";
+import { BRAND } from "../brand";
 
 export const TREND_CHECK = {
   /** Local hour from which a window's check is due. */
@@ -342,7 +343,7 @@ export type TrendCheckView = {
 
 export const trendCheckTexts = {
   title: "Trend check",
-  sub: "Twice a week ContentBee looks at fresh platform signals and your research. When a strong trend fits your business, it writes one extra post for you to approve. It never posts it by itself.",
+  sub: `Twice a week ${BRAND.name} looks at fresh platform signals and your research. When a strong trend fits your business, it writes one extra post for you to approve. It never posts it by itself.`,
   toggle: "Check for strong trends twice a week",
   toggleNote: "Suggests at most one extra post per check, always for your approval (also on Autopilot).",
   never: "No check yet.",

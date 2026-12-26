@@ -14,6 +14,7 @@ import { Segmented } from "@/components/ui/segmented";
 import { ErrorState } from "@/components/ui/states";
 import { api } from "@/lib/api";
 import type { AdminRoleRow, AdminStaffRow } from "@/lib/api/admin-types";
+import { BRAND } from "@contentbee/shared/brand";
 import {
   ADMIN_PERMISSIONS, grantProblem, PERMISSION_GROUPS, permissionLabel, ROLE_DESCRIPTION_MAX, ROLE_NAME_MAX, SUPER_ADMIN,
 } from "@contentbee/shared/rules/admin-permissions";
@@ -132,7 +133,7 @@ function StaffTab({ staff, roles }: { staff: AdminStaffRow[]; roles: AdminRoleRo
         open={dialog?.kind === "add"}
         onOpenChange={(o) => !o && close()}
         title="Add staff"
-        body="The person needs a ContentBee account first. They set up two-step login at their first visit to the admin area."
+        body={`The person needs a ${BRAND.name} account first. They set up two-step login at their first visit to the admin area.`}
         action="Add staff"
         busy={add.isPending}
         error={add.error}
@@ -289,7 +290,7 @@ function RoleEditor({ role, onClose }: { role: AdminRoleRow | null; onClose: () 
                   return (
                     <li key={d.key}>
                       <label className={`flex items-start gap-2.5 text-[13px] ${cantGive ? "opacity-60" : ""}`}>
-                        <input type="checkbox" className="mt-0.5 size-4 accent-[var(--brand-600)]" checked={checked} disabled={superAdmin || (cantGive && !checked)} onChange={(e) => toggle(d.key, e.target.checked)} />
+                        <input type="checkbox" className="mt-0.5 size-4 accent-brand" checked={checked} disabled={superAdmin || (cantGive && !checked)} onChange={(e) => toggle(d.key, e.target.checked)} />
                         <span>
                           <span className="font-semibold">{d.label}</span>
                           {cantGive && <span className="ml-2 text-xs text-muted-foreground">(you don&apos;t have it)</span>}

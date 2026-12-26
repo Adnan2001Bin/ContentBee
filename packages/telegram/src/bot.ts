@@ -3,6 +3,7 @@
    caused it. A chat that blocked the bot loses its link and the workspace gets an in-app notice (the page then shows
    "not linked"). Used by the engine (published, failed, logins), the API (posts waiting, the webhook's replies) and
    the worker (reports). */
+import { BRAND } from "@contentbee/shared/brand";
 import { trendPostLine } from "@contentbee/shared/rules/trend-check";
 import { auditRepo, automationRepo, commentsRepo, mediaRepo, notificationsRepo, postsRepo, prefsRepo, publishingRepo, telegramRepo, withWorkspace, workspacesRepo, type Db, type ScopedTx } from "@contentbee/db";
 import { browserTexts } from "@contentbee/shared/rules/browser-texts";
@@ -288,7 +289,7 @@ export class Bot implements Notifier {
         }
         // (I1) the approval request carried the ask for the photo: the ask isn't sent again for this post and time
         const ask = res.length && post.scheduledAt && !imageEngineOn() ? await this.mediaAsk(s, post) : null;
-        if (ask?.need) await auditRepo.append(s, { actorMemberId: null, actorLabel: "ContentBee", via: "telegram", action: MEDIA_ASK_ACTION, targetType: "post", targetId: post.id, detail: { what: `Asked for ${ask.need.kind === "video" ? "a video" : "a photo"} for “${post.title}” with the approval request`, at: post.scheduledAt!.toISOString() } });
+        if (ask?.need) await auditRepo.append(s, { actorMemberId: null, actorLabel: BRAND.name, via: "telegram", action: MEDIA_ASK_ACTION, targetType: "post", targetId: post.id, detail: { what: `Asked for ${ask.need.kind === "video" ? "a video" : "a photo"} for “${post.title}” with the approval request`, at: post.scheduledAt!.toISOString() } });
       }
       if (n.kind === "media_needed") {
         // (I1) the ask: what the post needs, when it goes out, a link to add it, and (waiting for approval) the text post

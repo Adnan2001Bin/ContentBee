@@ -94,7 +94,7 @@ describe.skipIf(!run)("browser route (X1)", () => {
     expect((await t.as("editor").post("/v1/browser/route", { route: "browser", understood: true })).statusCode).toBe(403);
     expect((await t.as("editor").post("/v1/browser/pair-code")).statusCode).toBe(403);
     const c = await code(t.as("owner"));
-    expect(c).toMatch(/^CB-[A-Z2-9]{4}-[A-Z2-9]{4}$/);
+    expect(c).toMatch(/^TB-[A-Z2-9]{4}-[A-Z2-9]{4}$/);
     const after = BrowserStatusSchema.parse((await t.as("viewer").get("/v1/browser")).json());
     expect(after.route).toBe("browser");
     expect(after.ackAt).toBeTruthy();
@@ -108,7 +108,7 @@ describe.skipIf(!run)("browser route (X1)", () => {
     const o = await old.pair(c);
     expect(o.status).toBe(422);
     expect(JSON.stringify(o.body)).toMatch(/update/i);
-    expect((await ext().pair("CB-AAAA-AAAA")).status).toBe(422);
+    expect((await ext().pair("TB-AAAA-AAAA")).status).toBe(422);
     const x = ext({ name: "Brave on Desk", browser: "brave" });
     const p = await x.pair(c.toLowerCase().replace(/-/g, " "));
     expect(p.status, JSON.stringify(p.body)).toBe(200);
@@ -122,7 +122,7 @@ describe.skipIf(!run)("browser route (X1)", () => {
 
   it("pairing attempts are rate limited per IP", async () => {
     let last = 0;
-    for (let i = 0; i < 42; i++) last = (await h.app.inject({ method: "POST", url: "/v1/extension/pair", payload: { code: "CB-ZZZZ-ZZZZ", deviceName: "x", browser: "chrome", extVersion: "1.0.0", v: 1 }, remoteAddress: "10.9.9.9" })).statusCode;
+    for (let i = 0; i < 42; i++) last = (await h.app.inject({ method: "POST", url: "/v1/extension/pair", payload: { code: "TB-ZZZZ-ZZZZ", deviceName: "x", browser: "chrome", extVersion: "1.0.0", v: 1 }, remoteAddress: "10.9.9.9" })).statusCode;
     expect(last).toBe(429);
   });
 
@@ -442,7 +442,7 @@ describe.skipIf(!run)("browser route (X1)", () => {
     expect(await work(t.ws.id)).toContain("failed");
     const job = PublishJobSchema.parse((await t.as("viewer").get("/v1/publishing/jobs")).json().find((j: { postId: string }) => j.postId === post.id));
     expect(job.state).toBe("failed");
-    expect(JSON.stringify(job)).toMatch(/No browser with the ContentBee extension was online, so nothing was posted/);
+    expect(JSON.stringify(job)).toMatch(/No browser with the TrendBerry extension was online, so nothing was posted/);
   }, 60_000);
 
   it("the daily cap per account: an extra post waits for room instead of posting or failing", async () => {

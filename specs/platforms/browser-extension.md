@@ -1,7 +1,7 @@
-# Browser route: the ContentBee extension (X1; LinkedIn in §12)
+# Browser route: the TrendBerry extension (X1; LinkedIn in §12)
 
 Owner decision 2026-12-21 (DECISIONS). Official APIs stay the default route. The browser route lets a customer's own
-Chrome or Brave post for them through the ContentBee extension, where they are already logged in. It is the launch
+Chrome or Brave post for them through the TrendBerry extension, where they are already logged in. It is the launch
 publishing route for the first paying customers (B12 note in ROADMAP); the Meta API route (App Review + business
 verification) comes later. Never social passwords; the extension never reads or sends cookies, passwords,
 screenshots or page content.
@@ -31,7 +31,7 @@ Code: `apps/extension` (MV3), `packages/shared/src/rules/browser-{protocol,route
 ## 2. Devices, pairing, tokens
 - `browser_devices` is global (one browser, several workspaces: agencies); `browser_device_links` ties a device to a
   workspace with the member who paired it (RLS per workspace). Several devices per workspace are fine.
-- Pairing: the owner shows a code in Settings → Accounts (`CB-XXXX-XXXX`, 8 characters without look-alikes, sha256
+- Pairing: the owner shows a code in Settings → Accounts (`TB-XXXX-XXXX`, 8 characters without look-alikes, sha256
   hashed, 10 minutes, one use, `browser.pairCode` limited to 10 per 10 minutes per person). The extension posts it to
   `POST /v1/extension/pair` (limited per IP, 10 per 10 minutes); a new browser gets a device token (32 random bytes,
   shown once, stored as a sha256 hash); an already paired browser (its token as Bearer) just gains the workspace.
@@ -50,6 +50,8 @@ outside localhost: production extension builds refuse http and localhost origins
 - **(LI1)** `PLATFORM_MIN_VERSION`: the first extension version that knows a platform added later (LinkedIn 1.0.25). An
   older extension refuses any message that names such a platform, so the gateway never sends it one, not even inside an
   account look. Deploy the server before a new extension.
+- **(BR1)** 1.0.26 is only the new name and look (**TrendBerry Publisher**, icon, popup). Permissions, protocol and minimum
+  versions didn't change, so 1.0.25 and older stay connected and still pair: the server reads a code with or without its `TB-`.
 - Jobs: only `publish` (mode `post` | `check`), `readMetrics`, `listAccounts`, `ping` (and, from R1–R4, the read-only
   `readTrends`, `readInsights`, `readComments` and the approved-only `postReply` (mode `post` | `check`), §9–§11). Media are tokens for
   `GET /v1/extension/media/:token` (device Bearer + a short-lived signed media link of a workspace the device serves);
@@ -68,7 +70,7 @@ outside localhost: production extension builds refuse http and localhost origins
 - **(R0) Remind before, not after.** The scheduler's tick (`browserReminders`) looks at approved/scheduled posts due
   in the next `BROWSER_REMIND_BEFORE_MS` (1 h) on the browser route; if `pickDevice` answers `browser_offline` or
   `account_not_in_browser` it sends ONE notice per post and time: in-app (kind `browser_reminder`, link
-  /app/accounts) and Telegram (`browser_reminder`, "⏰ Open Chrome or Brave with the ContentBee extension on your
+  /app/accounts) and Telegram (`browser_reminder`, "⏰ Open Chrome or Brave with the TrendBerry extension on your
   computer so your 18:00 post on <Platform> can go out.", obeys the `publish_failed` preference). Deduped by an audit
   row `post.browser_reminder` with `detail.at` = the post's time (a moved post is reminded again). Never for the API
   route, a paused workspace, paused browser posting, the kill switch, a paused campaign or a post already running.
@@ -124,8 +126,8 @@ per-platform versioned drivers with all selectors in one file per platform (`src
 **unverified on the live sites until the X1 browser test**), step timeouts, self-checks, `ui_changed` stop (nothing
 guessed), English platform UI only (`unsupported_language` otherwise). Details: `apps/extension/README.md`.
 - Builds: `pnpm --filter @contentbee/extension build` (production; `EXTENSION_API_ORIGIN=https://…` required),
-  `build:dev` (localhost:4000), `zip` → `dist/contentbee-extension-<version>.zip` (tester zip, folder contents at the
-  root) and `dist/contentbee-extension-<version>-store.zip` (Chrome Web Store package, no `key`, no source maps).
+  `build:dev` (localhost:4000), `zip` → `dist/trendberry-extension-<version>.zip` (tester zip, folder contents at the
+  root) and `dist/trendberry-extension-<version>-store.zip` (Chrome Web Store package, no `key`, no source maps).
   `dist/` is git-ignored. The version shows in the popup.
 - Permissions: `storage`, `alarms`, `scripting`, `debugger` (debugger mode, below); hosts `https://*.facebook.com/*` (www and business), `https://*.instagram.com/*`, `https://*.linkedin.com/*` (LI1) and the
   API origin. Jobs may only point at `PLATFORM_HOSTS` (Facebook: www, bare, m, business, web; LinkedIn: www and bare). Justifications and the store listing: `apps/extension/STORE.md`; privacy policy text:
@@ -211,9 +213,9 @@ isn't in the feed it opens the newest 3 photo links (`/photo/?fbid=`) one by one
 (action `photo`). If attaching fails (another debugger, e.g. DevTools, is
 on the tab) the window is brought to the front instead and the job's popup log line says "debugger mode unavailable"
 (progress step `debugger_unavailable`); if the person cancels Chrome's debugging bar mid-job, the window is brought
-forward too. Chrome shows "ContentBee started debugging this browser" while attached: the popup and the Accounts
+forward too. Chrome shows "TrendBerry Publisher started debugging this browser" while attached: the popup and the Accounts
 install guide tell people that's normal. A driver wait that runs out while the page is
-hidden stops with `window_hidden` ("The ContentBee posting window was hidden or covered. Keep it open until it
+hidden stops with `window_hidden` ("The TrendBerry posting window was hidden or covered. Keep it open until it
 finishes."; transient, retried like any stop before submit).
 Round 10 (`instagram.publish@10`, extension 1.0.15, live 2026-12-22): Instagram's hashtag suggestion list can open
 LATE, after the driver's first look (live: the counter said 119 of 118, within tolerance, but the list was open, so
@@ -274,7 +276,7 @@ browsers: the supervisor's R0 browser test closes the window and checks the exte
 - API integration with a fake extension over a real WebSocket: `apps/api/src/__tests__/browser.int.test.ts`
   (`apps/api/src/testing/fake-extension.ts`).
 - Drivers: `pnpm --filter @contentbee/extension test:drivers` (Playwright, the unpacked dev build, local fake Facebook
-  and Instagram pages through `context.route`, a fake ContentBee server).
+  and Instagram pages through `context.route`, a fake TrendBerry server).
 - Mock e2e `apps/web/e2e/browser-route.spec.ts`; real-API e2e `apps/web/e2e-real/browser-route.spec.ts`.
 - Contract parity: `apps/web/src/lib/api/__tests__/contract-parity.test.ts` (X1).
 - R0: `apps/api/src/__tests__/offline.int.test.ts` (reminder once in the app and on Telegram, not for the API route /
@@ -380,7 +382,7 @@ audited `comments.on/off`). Which platforms: those whose manifest has `browser.c
 
 ### Browser test (owner's TEST accounts; the supervisor asks the owner before a reply is posted)
 1. API with `TREND_FAST=true` (comment reads about every 10 min), extension 1.0.24 (`pnpm --filter @contentbee/extension build:dev`) loaded and paired in the TEST workspace; `EXTENSION_MIN_VERSION` ≤ 1.0.24; Accounts → look for Pages again so the scan carries the Page's asset id.
-2. A post published by ContentBee in the last 7 days on the TEST Facebook Page and/or Instagram @abtech2001 (its link stored), with a comment written by another account (or the owner's personal profile).
+2. A post published by TrendBerry in the last 7 days on the TEST Facebook Page and/or Instagram @abtech2001 (its link stored), with a comment written by another account (or the owner's personal profile).
 3. Settings → Trend reading → "Comment helper": turn on "Read comments and suggest replies". On the next scheduler tick the background window opens the post and reads its comments (nothing clicked or typed).
 4. Approvals → Comments shows the comment with a suggested reply (or a flag: spam / abuse / needs you); Telegram gets "💬 New comment … Suggested reply: …" with ✅ Approve / ✏️ Edit / Skip; the bell has a "New comment" notice.
 5. Approve (app or Telegram) → a `postReply` job checks the post page, then opens Business Suite → Inbox → Facebook comments for the Page (Instagram: the post page), types the reply in that comment's composer as the Page and checks it shows with the Page's name; the card says "Replied", Telegram "✅ Replied to …", audit "Approved a reply …" and "Replied to … on …".
@@ -403,7 +405,7 @@ LinkedIn's User Agreement and help page ("Prohibited software and extensions",
 https://www.linkedin.com/help/linkedin/answer/a1341387) forbid tools and browser extensions that automate activity, and
 LinkedIn can restrict or close an account that uses one. The owner accepted that risk for the product; the customer decides
 for their own account. So the first step of connecting LinkedIn, everywhere, is its own notice (`browserTexts().notice`,
-names from the registry): what ContentBee does in the browser and never does (no password, cookies or private messages),
+names from the registry): what TrendBerry does in the browser and never does (no password, cookies or private messages),
 that LinkedIn's rules don't allow it and what LinkedIn can do, how the risk is kept low and that it can't be removed, that
 it's a choice, a link to LinkedIn's own rule, a checkbox, **Continue** / **Not now**. "Not now" closes it and nothing was
 opened. It is shown for every new connection, not when the account of a connected platform is changed.
@@ -464,7 +466,7 @@ owner's own profile never get a test post: check the number of the linked accoun
    and nothing opens in the browser. Again: tick the box, Continue. Pair the browser if asked → "Find my accounts". A window
    opens LinkedIn's home page, the own profile and the Pages' admin views, then closes.
 5. The list shows the test Page, the real Page and the profile. Pick **SpreadBloom Test** ("Company Page"). The account card
-   shows its name; open "How ContentBee posts" and check the linked LinkedIn account is the test Page.
+   shows its name; open "How TrendBerry posts" and check the linked LinkedIn account is the test Page.
 6. Write a post for LinkedIn only with AI: two or three short paragraphs, calm tone, at most 3 hashtags. Approve, "Publish
    now". Watch the window: the post window names the test Page, text typed once, Post pressed once. The post shows Published
    with a `linkedin.com/feed/update/…` link that opens the right post on the test Page.

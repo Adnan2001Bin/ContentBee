@@ -101,7 +101,7 @@ function RangeRow({ a, onChange }: { a: AdminAi; onChange: (r: AiQuery) => void 
               type="button"
               aria-pressed={on}
               onClick={() => pick(r)}
-              className={cn("h-9 rounded-full border px-3 text-[13px] font-medium outline-none transition-colors focus-visible:shadow-glow", on ? "border-brand-600 bg-brand-tint text-brand-text" : "border-line hover:border-line-strong")}
+              className={cn("h-9 rounded-full border px-3 text-[13px] font-medium outline-none transition-colors focus-visible:shadow-focus", on ? "border-brand-strong bg-brand-tint text-brand-text" : "border-line hover:border-line-strong")}
             >
               Last {n} days
             </button>

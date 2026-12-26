@@ -84,7 +84,7 @@ describe.skipIf(!run)("automatic weekly plan (AWP)", () => {
   }
   const mine = (plans: unknown, ws: string) => (Array.isArray(plans) ? plans.filter((p: { workspaceId: string }) => p.workspaceId === ws) : []);
 
-  it("after the weekly research, ContentBee plans next week once: idea posts marked as its own, the audit line, and the Telegram summary to the approvers", async () => {
+  it("after the weekly research, TrendBerry plans next week once: idea posts marked as its own, the audit line, and the Telegram summary to the approvers", async () => {
     const t = await team(h, who);
     await tick(h);
     const posts = await nextWeekPosts(h, t.ws.id);
@@ -101,7 +101,7 @@ describe.skipIf(!run)("automatic weekly plan (AWP)", () => {
     // the research ran first, by the schedule
     expect((await audits(h, t.ws.id)).some((a) => a.action === "research.ran")).toBe(true);
     const line = (await audits(h, t.ws.id)).find((a) => a.action === "posts.auto_planned");
-    expect(line).toMatchObject({ who: "ContentBee", what: expect.stringMatching(new RegExp(`^Planned by ContentBee automatically after the weekly research: ${posts.length} posts? for the week of \\S`)) });
+    expect(line).toMatchObject({ who: "TrendBerry", what: expect.stringMatching(new RegExp(`^Planned by TrendBerry automatically after the weekly research: ${posts.length} posts? for the week of \\S`)) });
     // (A9 follow-up) the week's date as the workspace writes dates, never ISO
     expect(line!.what).not.toContain(NEXT);
     // Telegram: the owner and the approver (both may approve), with the count per platform and a link to that week
@@ -114,7 +114,7 @@ describe.skipIf(!run)("automatic weekly plan (AWP)", () => {
       expect(msgs[0].text).toContain("tap to review");
       expect(msgs[0].text).toMatch(new RegExp(`Review next week: https?://\\S+/app/calendar\\?date=${NEXT}$`));
       // no second, generic "planned" message
-      expect(h.tg.to(t.chat[role]).some((m) => m.text.includes("ContentBee planned"))).toBe(false);
+      expect(h.tg.to(t.chat[role]).some((m) => m.text.includes("TrendBerry planned"))).toBe(false);
     }
     expect(h.tg.to(t.chat.editor)).toHaveLength(0);
   });

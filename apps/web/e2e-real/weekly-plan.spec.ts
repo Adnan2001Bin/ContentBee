@@ -16,7 +16,7 @@ const knob = (page: Page, path: string, data: unknown = {}) => page.request.post
 
 test.afterEach(async ({ request }) => resetTestKnobs(request));
 
-test("after the weekly research ContentBee plans next week by itself, once, with a Telegram summary", async ({ page }) => {
+test("after the weekly research TrendBerry plans next week by itself, once, with a Telegram summary", async ({ page }) => {
   test.setTimeout(120_000);
   await logIn(page, OWNER);
   // the setting is on (the default), with the note naming the week-start day
@@ -46,14 +46,14 @@ test("after the weekly research ContentBee plans next week by itself, once, with
     // the calendar shows them as ContentBee's
     await page.goto(`/app/calendar?date=${NEXT}`);
     await page.getByRole("radio", { name: "List" }).click();
-    await expect(page.getByText("Planned by ContentBee").first()).toBeVisible();
-    await page.getByText("Planned by ContentBee").first().click();
-    await expect(page.getByRole("dialog").getByText(/Planned by ContentBee/)).toBeVisible();
+    await expect(page.getByText("Planned by TrendBerry").first()).toBeVisible();
+    await page.getByText("Planned by TrendBerry").first().click();
+    await expect(page.getByRole("dialog").getByText(/Planned by TrendBerry/)).toBeVisible();
     await page.keyboard.press("Escape");
 
     // the audit log says ContentBee planned it, automatically
     await page.goto("/app/settings?tab=audit");
-    await expect(page.getByRole("table", { name: "Audit log" })).toContainText(`Planned by ContentBee automatically after the weekly research: ${auto.length} post`);
+    await expect(page.getByRole("table", { name: "Audit log" })).toContainText(`Planned by TrendBerry automatically after the weekly research: ${auto.length} post`);
 
     // the owner's Telegram chat: one summary with each platform's count and a link to that week
     const sent = (await (await page.request.get(`/v1/test/telegram/sent?chat=${OWNER_CHAT}`)).json()) as { text: string; buttons?: unknown }[];

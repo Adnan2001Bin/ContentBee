@@ -1,5 +1,5 @@
 /* A8 re-test 3 fixes in shared code: the replies about a new video keep Approve / Reject at hand, the deep link's
-   "/start@bot BEE-…" form, captions lose sentences about the photo (not the product), and a new video's music rotates
+   "/start@bot TB-…" form, captions lose sentences about the photo (not the product), and a new video's music rotates
    away from the video on the post as well as from a thrown-away candidate's. */
 import { describe, expect, it } from "vitest";
 import { checkCaption, PHOTO_FIX, type CaptionFacts } from "../captions";
@@ -20,15 +20,15 @@ describe("Telegram: the replies about a new video", () => {
   });
 
   it("links with the deep link's payload, also in the /start@bot form", () => {
-    expect(normalizeLinkCode("/start BEE-ABC234")).toBe("BEE-ABC234");
-    expect(normalizeLinkCode("/start@ContentBeeBot BEE-ABC234")).toBe("BEE-ABC234");
-    expect(normalizeLinkCode("/start@ContentBeeBot")).toBeNull();
+    expect(normalizeLinkCode("/start TB-ABC234")).toBe("TB-ABC234");
+    expect(normalizeLinkCode("/start@TrendBerryBot TB-ABC234")).toBe("TB-ABC234");
+    expect(normalizeLinkCode("/start@TrendBerryBot")).toBeNull();
   });
 
   it("a workspace with no name yet is named plainly", () => {
     const t = chatTexts("en");
     expect(t.unnamedWorkspace.trim().length).toBeGreaterThan(3);
-    expect(t.linked(t.unnamedWorkspace, "Tara Bloom", "Owner")).toMatch(/^✅ Linked to your new ContentBee workspace as Tara Bloom \(Owner\)/);
+    expect(t.linked(t.unnamedWorkspace, "Tara Bloom", "Owner")).toMatch(/^✅ Linked to your new TrendBerry workspace as Tara Bloom \(Owner\)/);
   });
 });
 

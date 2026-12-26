@@ -6,6 +6,7 @@
    Story / Boost / scheduling off → Publish pressed once → a sign it went out → link read. Anything unknown before
    Publish stops with ui_changed (nothing posted); after Publish every stop is `after_submit` (the engine looks for the
    post before any second try). */
+import { BRAND } from "@contentbee/shared/brand";
 import type { JobBody } from "@contentbee/shared/rules/browser-protocol";
 import { onPlatform as isPlatformUrl } from "../../lib/hosts";
 import { absUrl, click, DriverError, find, findAll, isEnabled, pageText, pickerHook, prefixOf, setFiles, sleep, textShows, typeCaption, typeInto, visible, waitFor, type DriverCtx, type Matcher, type StepResult } from "../common";
@@ -405,7 +406,7 @@ export async function publish(body: Publish, ctx: DriverCtx): Promise<StepResult
   if (body.mode === "check") return locate(body, ctx, { mode: "check" });
   if (body.format === "story") throw new DriverError("unsupported_format", "The extension can't post a Facebook Story yet, so nothing was posted.");
   if (!body.account.assetId) {
-    throw new DriverError("account_not_found", "ContentBee doesn't know this Page's Business Suite id yet. Look for your Pages again (Settings → Accounts → Find my Pages and accounts), then press Retry.");
+    throw new DriverError("account_not_found", `${BRAND.name} doesn't know this Page's Business Suite id yet. Look for your Pages again (Settings → Accounts → Find my Pages and accounts), then press Retry.`);
   }
   ctx.progress("page_open");
 

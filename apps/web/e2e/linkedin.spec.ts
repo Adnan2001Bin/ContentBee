@@ -27,16 +27,16 @@ async function keepChanges(page: Page) {
 /** From the open notice to the list of accounts: accept, pair a browser, look. */
 async function toTheAccounts(page: Page) {
   const notice = page.getByRole("dialog", { name: NOTICE });
-  await notice.getByRole("checkbox", { name: "I understand the risk and want ContentBee to use LinkedIn from my browser." }).check();
+  await notice.getByRole("checkbox", { name: "I understand the risk and want TrendBerry to use LinkedIn from my browser." }).check();
   await notice.getByRole("button", { name: "Continue" }).click();
   const dlg = page.getByRole("dialog", { name: CONNECT });
   await expect(dlg.getByText("First connect your browser")).toBeVisible();
   await dlg.getByRole("button", { name: "Show a pairing code" }).click();
-  await expect(dlg.getByTestId("connect-pair-code")).toHaveText(/^CB-[A-Z2-9]{4}-[A-Z2-9]{4}$/);
+  await expect(dlg.getByTestId("connect-pair-code")).toHaveText(/^TB-[A-Z2-9]{4}-[A-Z2-9]{4}$/);
   // the demo's fake extension pairs a moment later, and the dialog goes on by itself
   await expect(dlg.getByText("Log in to LinkedIn", { exact: true })).toBeVisible({ timeout: 15_000 });
   await dlg.getByRole("button", { name: "Find my accounts" }).click();
-  const list = dlg.getByRole("list", { name: "Where should ContentBee post?" });
+  const list = dlg.getByRole("list", { name: "Where should TrendBerry post?" });
   await expect(list.getByRole("listitem")).toHaveCount(2, { timeout: 15_000 });
   return list;
 }
@@ -73,7 +73,7 @@ test("Accounts: the notice says the risk plainly and can be refused; then pair, 
   await expect(card.getByText("Company Page")).toBeVisible();
   await expect(card.getByText("Linked through your browser")).toBeVisible();
   // the other platforms keep their official connection; LinkedIn's posts always go out from the browser
-  const route = page.getByRole("region", { name: "How ContentBee posts" });
+  const route = page.getByRole("region", { name: "How TrendBerry posts" });
   await expect(route.getByRole("radio", { name: "Official connection" })).toHaveAttribute("aria-checked", "true");
   await expect(route).toContainText("Posts for LinkedIn always go out from your own browser.");
   await expect(route.getByRole("group", { name: "LinkedIn" }).getByText("Posting here")).toBeVisible();
@@ -81,7 +81,7 @@ test("Accounts: the notice says the risk plainly and can be refused; then pair, 
   // changing to the personal profile: the notice was read, so it goes straight to the list
   await page.getByRole("button", { name: "Connect account" }).click();
   await page.getByRole("dialog").getByRole("button", { name: /^LinkedIn/ }).click();
-  const again = page.getByRole("dialog", { name: CONNECT }).getByRole("list", { name: "Where should ContentBee post?" });
+  const again = page.getByRole("dialog", { name: CONNECT }).getByRole("list", { name: "Where should TrendBerry post?" });
   await again.getByRole("listitem").filter({ hasText: "Personal profile" }).getByRole("button", { name: /^Post here: / }).click();
   await page.getByRole("dialog").getByRole("button", { name: "Done" }).click();
   await expect(card.getByText("Personal profile")).toBeVisible();
@@ -150,6 +150,6 @@ test("onboarding lists LinkedIn as optional and connects it the same way", async
   await main(page).getByRole("button", { name: /^Continue/ }).click();
   await expect(page.getByRole("heading", { level: 1, name: "Approve posts from your phone" })).toBeVisible();
   await main(page).getByRole("button", { name: "Skip for now" }).click();
-  await expect(page.getByRole("heading", { level: 1, name: "How much should ContentBee do alone?" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: "How much should TrendBerry do alone?" })).toBeVisible();
   await expect(main(page).getByRole("radiogroup", { name: "LinkedIn posting mode" }).getByRole("radio", { name: "Approval" })).toHaveAttribute("aria-checked", "true");
 });

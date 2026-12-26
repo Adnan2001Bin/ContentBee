@@ -10,6 +10,7 @@
      short message. Never cookies, passwords, screenshots or page content (the result schemas are strict and short).
    - `PROTOCOL_VERSION` is checked in the handshake; an extension older than the server's minimum is told to update. */
 import { z } from "zod";
+import { BRAND } from "../brand";
 
 export const PROTOCOL_VERSION = 1;
 
@@ -480,18 +481,19 @@ export function parseResult<K extends JobKind>(kind: K, data: unknown): z.infer<
 
 /* ---------- pairing ---------- */
 
-/** A pairing code: "CB-" + 8 letters/digits without look-alikes, shown with a dash in the middle. */
+/** A pairing code: the brand's two letters + 8 letters/digits without look-alikes, shown with a dash in the middle
+ *  ("TB-ABCD-2345"). */
 export const PAIR_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
 export const PAIR_CODE_MINUTES = 10;
 /** Normalises what a person typed: case, spaces, dashes and the prefix don't matter. */
 export function normalisePairCode(typed: string): string | null {
   let s = typed.toUpperCase().replace(/[\s-]/g, "");
-  // the "CB" prefix is optional (a code itself may start with C B)
-  if (s.length === 10 && s.startsWith("CB")) s = s.slice(2);
+  // the prefix is optional (a code itself may start with the same two letters)
+  if (s.length === 10 && s.startsWith(BRAND.code)) s = s.slice(BRAND.code.length);
   if (s.length !== 8 || [...s].some((c) => !PAIR_ALPHABET.includes(c))) return null;
   return s;
 }
-export const formatPairCode = (raw8: string) => `CB-${raw8.slice(0, 4)}-${raw8.slice(4)}`;
+export const formatPairCode = (raw8: string) => `${BRAND.code}-${raw8.slice(0, 4)}-${raw8.slice(4)}`;
 
 export const PairInput = z.strictObject({
   code: z.string().min(6).max(20),

@@ -1,4 +1,4 @@
-/* ContentBee — every choosable option lives here (single source of truth).
+/* TrendBerry — every choosable option lives here (single source of truth).
    page/anchor = where the decision box is shown besides the Decisions page. */
 window.CB_DECISIONS = [
   /* ---------------- Product ---------------- */
@@ -176,8 +176,8 @@ window.CB_DECISIONS = [
     {v:"five", l:"Facebook, Instagram, LinkedIn, YouTube, TikTok", d:"Broader launch, longer before release."},
     {v:"all", l:"All 8 platforms", d:"Including X, Pinterest, Threads."}]},
   {id:"pb-method", group:"Publishing", where:"architecture.html#s-publish",
-   q:"How does ContentBee post to social accounts?",
-   why:"Decided 2026-12-07: official APIs with ContentBee's own plug-in adapters.",
+   q:"How does TrendBerry post to social accounts?",
+   why:"Decided 2026-12-07: official APIs with TrendBerry's own plug-in adapters.",
    opts:[
     {v:"official", l:"Official APIs, own plug-in adapters (+ assisted posting for API gaps)", d:"Decided. Free except X; full control; one plug-in per platform.", rec:true},
     {v:"hybrid", l:"Own adapters for Meta, unified posting service for the rest", d:"Faster for extra platforms, monthly per-account fee."},
@@ -232,7 +232,7 @@ window.CB_DECISIONS = [
    q:"Visual theme?",
    why:"",
    opts:[
-    {v:"both", l:"Light + dark, honey accent", d:"", rec:true},
+    {v:"both", l:"Light + dark, brand-colour accent", d:"", rec:true},
     {v:"light", l:"Light only", d:""},
     {v:"brand", l:"Follows each workspace's brand color", d:""}]},
   {id:"ui-agency", group:"Dashboard UI", where:"wireframes.html#s-dashboard",

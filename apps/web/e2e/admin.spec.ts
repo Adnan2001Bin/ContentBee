@@ -51,7 +51,7 @@ test.describe("admin area (mock)", () => {
     expect(await seriousAxe(page)).toEqual([]);
 
     await page.getByRole("radio", { name: "Staff" }).click();
-    await page.getByRole("button", { name: "Change jordan@contentbee.example's role" }).click();
+    await page.getByRole("button", { name: "Change jordan@trendberry.example's role" }).click();
     await page.getByRole("dialog").getByLabel("New role").selectOption({ label: "Night shift" });
     await withReason(page, "Covers weekends now", "Change role");
     await expect(page.getByRole("region", { name: "Staff" }).getByRole("row", { name: /Jordan Lee/ })).toContainText("Night shift");

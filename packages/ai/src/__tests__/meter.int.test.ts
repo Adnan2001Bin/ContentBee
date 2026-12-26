@@ -123,7 +123,7 @@ describe.skipIf(!run)("AI meter, runner and jobs (A1)", () => {
     const b = await world();
     const meter = new Meter({ db: db.db, clock, caps: { monthlyUsd: 15, dailyUsd: 3, globalMonthlyUsd: 0.02 } });
     const held = await meter.reserve(a.ref, "photo.read", "fake", "fake-fast", 15_000);
-    await expect(meter.reserve(b.ref, "photo.read", "fake", "fake-fast", 15_000)).rejects.toMatchObject({ kind: "cap", message: expect.stringMatching(/ContentBee's AI budget/) });
+    await expect(meter.reserve(b.ref, "photo.read", "fake", "fake-fast", 15_000)).rejects.toMatchObject({ kind: "cap", message: expect.stringMatching(/TrendBerry's AI budget/) });
     await meter.release(a.ref, held);
     await meter.reserve(b.ref, "photo.read", "fake", "fake-fast", 15_000);
     expect(await withSystem(db.db, (s) => aiRepo.globalSpend(s as never, period))).toBe(15_000);

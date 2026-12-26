@@ -82,7 +82,7 @@ export function WorkspaceBrain({ openTab, className }: { openTab: (tab: NonNulla
     <Link
       href={r.href}
       aria-label={text === "Add" ? r.add : `Edit ${r.label.toLowerCase()}`}
-      className={cn("rounded-xs font-semibold text-brand-text outline-none focus-visible:shadow-glow", text === "Edit" ? "-my-1 px-1 py-1 text-xs tracking-normal normal-case underline-offset-2 hover:underline" : "underline underline-offset-2")}
+      className={cn("rounded-xs font-semibold text-brand-text outline-none focus-visible:shadow-focus", text === "Edit" ? "-my-1 px-1 py-1 text-xs tracking-normal normal-case underline-offset-2 hover:underline" : "underline underline-offset-2")}
       onClick={(e) => {
         // this page's own tabs switch in place; opening in a new tab or window still follows the address
         if (!r.tab || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;

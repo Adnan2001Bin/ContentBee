@@ -3,7 +3,8 @@ import { cva, type VariantProps } from "class-variance-authority"
 import { cn } from "cn"
 import { Slot } from "radix-ui"
 
-/* Badge: a pill with an optional dot. Tones follow the meaning colours (design-system §1.3). */
+/* Badge: a pill with an optional dot. Tones follow the meaning colours (design-system §1.3); `spark` is the brand's
+   accent: something waits for a person. */
 const badgeVariants = cva(
   "inline-flex h-6 w-fit shrink-0 items-center gap-1.5 rounded-full px-[9px] text-xs font-semibold whitespace-nowrap [&>svg]:pointer-events-none [&>svg]:size-3.5",
   {
@@ -12,6 +13,7 @@ const badgeVariants = cva(
         neutral: "bg-sunken text-ink-2",
         brand: "bg-brand-tint-2 text-brand-text",
         "solid-brand": "bg-brand text-brand-on",
+        spark: "bg-spark-tint text-spark-ink",
         ok: "bg-ok-tint text-ok-ink",
         info: "bg-info-tint text-info-ink",
         warn: "bg-warn-tint text-warn-ink",

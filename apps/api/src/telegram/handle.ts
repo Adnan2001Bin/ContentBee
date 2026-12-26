@@ -5,6 +5,7 @@
    repeated or simultaneous tap is told it was already answered. Unlinked chats only get the linking instructions. */
 import type { FastifyRequest } from "fastify";
 import { membersRepo, postsRepo, productsRepo, systemRepo, telegramRepo, withSystem, withWorkspace, type ScopedTx } from "@contentbee/db";
+import { BRAND } from "@contentbee/shared/brand";
 import { captionPrice } from "@contentbee/shared/rules/business-kind";
 import { inSentence } from "@contentbee/shared/rules/region";
 import { roleLabel } from "@contentbee/shared/rules/roles";
@@ -44,7 +45,7 @@ export type TgUpdate = { update_id: number; message?: TgMessage; callback_query?
 const T = () => chatTexts(uiLanguage());
 export const HOW_TO_LINK = chatTexts("en").howToLink;
 /** (V1) Said when an old "New video" button is tapped: ContentBee doesn't make videos any more. */
-export const NO_VIDEO_MAKER = "ContentBee doesn't make videos. Upload your own video in the editor and it goes out as it is.";
+export const NO_VIDEO_MAKER = `${BRAND.name} doesn't make videos. Upload your own video in the editor and it goes out as it is.`;
 
 /* ---------- wrong codes: 5 per Telegram user per 10 minutes (one API instance; B12 moves it to Redis) ---------- */
 const MAX_WRONG_CODES = 5;
@@ -210,7 +211,7 @@ export function inWs<T>(deps: ServiceDeps, workspaceId: string, fn: (p: Place) =
 }
 
 /** (I1) An old card's "New image" tapped while the image engine is off. */
-const NO_IMAGE_ENGINE = "ContentBee doesn't make images: your posts use your own photos, exactly as you upload them. Add or change the photo in the app.";
+const NO_IMAGE_ENGINE = `${BRAND.name} doesn't make images: your posts use your own photos, exactly as you upload them. Add or change the photo in the app.`;
 
 async function act(deps: ServiceDeps, bot: Bot, ctx: WorkspaceCtx, chat: Chat, row: telegramRepo.MessageRow, b: TelegramButton): Promise<Acted> {
   const ws = ctx.workspaceId;
@@ -339,7 +340,7 @@ async function act(deps: ServiceDeps, bot: Bot, ctx: WorkspaceCtx, chat: Chat, r
       const all = (await pub.jobs(deps, ctx)).filter((j) => j.postId === id && j.state === "failed");
       // (X1 round 9) a browser post we pressed Publish on but couldn't confirm is never posted again from Telegram
       const failed = all.filter((j) => !j.needsCheck);
-      if (!failed.length && all.length) throw new HttpError("conflict", "We pressed Publish but couldn't confirm the post. Check your page, then choose “It's there” or “Post again” in ContentBee (Queue).");
+      if (!failed.length && all.length) throw new HttpError("conflict", `We pressed Publish but couldn't confirm the post. Check your page, then choose “It's there” or “Post again” in ${BRAND.name} (Queue).`);
       if (!failed.length) throw new HttpError("conflict", "Nothing failed on this post any more.");
       for (const j of failed) await pub.retry(deps, ctx, j.id, false);
       const out = await inWs(deps, ws, async (p) => [await bot.say(p, chat, { text: t.retrying, link: { href: "/app/queue", label: t.openQueue } })]);

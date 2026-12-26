@@ -8,6 +8,7 @@
      Never an automatic reply, never on Autopilot's say-so: the only way to `approved` is a person's Approve.
    Every reply step is audited (rules/comments.ts COMMENT_AUDIT). */
 import { accountsRepo, auditRepo, browserRepo, commentsRepo, notificationsRepo, systemRepo, withSystem, withWorkspace, type ScopedTx } from "@contentbee/db";
+import { BRAND } from "@contentbee/shared/brand";
 import { registry } from "@contentbee/shared/platforms/registry";
 import type { PlatformId } from "@contentbee/shared/platforms/types";
 import { parseResult, type BrowserPlatform, type JobBody } from "@contentbee/shared/rules/browser-protocol";
@@ -115,7 +116,7 @@ export async function storeComments(s: ScopedTx, job: browserRepo.JobRow, now: D
   }
   const added = await commentsRepo.addNew(s, rows);
   if (added.length)
-    await auditRepo.append(s, { actorMemberId: null, actorLabel: "ContentBee", via: "system", action: COMMENT_AUDIT.read, targetType: "browser_job", targetId: job.id, detail: { what: `Read ${added.length} new ${added.length === 1 ? "comment" : "comments"} on your ${pname(body.platform)} posts` } });
+    await auditRepo.append(s, { actorMemberId: null, actorLabel: BRAND.name, via: "system", action: COMMENT_AUDIT.read, targetType: "browser_job", targetId: job.id, detail: { what: `Read ${added.length} new ${added.length === 1 ? "comment" : "comments"} on your ${pname(body.platform)} posts` } });
   return added.map((r) => r.id);
 }
 
@@ -173,7 +174,7 @@ export async function replyAnswer(e: Engine, job: browserRepo.JobRow): Promise<R
     const now = e.clock.now();
     const t = commentTexts();
     const vars = { author: row.author, platform: pname(row.platform) };
-    const audit = (action: string, what: string) => auditRepo.append(s, { actorMemberId: null, actorLabel: "ContentBee", via: "system", action, targetType: "comment", targetId: row.id, detail: { what } });
+    const audit = (action: string, what: string) => auditRepo.append(s, { actorMemberId: null, actorLabel: BRAND.name, via: "system", action, targetType: "comment", targetId: row.id, detail: { what } });
     const fail = async (error: string, what: string) => {
       await commentsRepo.update(s, row.id, { status: "failed", error }, ["posting"]);
       await audit(COMMENT_AUDIT.failed, what);
@@ -208,7 +209,7 @@ export async function replyAnswer(e: Engine, job: browserRepo.JobRow): Promise<R
     // failed, timed out or cancelled
     const code = job.errorCode ?? "internal";
     const stage = (job.errorStage === "after_submit" ? "after_submit" : "before_submit") as "after_submit" | "before_submit";
-    if (body.mode === "check") return fail(`${REPLY_NEEDS_CHECK}${fillText(t.notConfirmed, vars)}`, `ContentBee couldn't check the reply to ${row.author} on ${pname(row.platform)} (${code})`);
+    if (body.mode === "check") return fail(`${REPLY_NEEDS_CHECK}${fillText(t.notConfirmed, vars)}`, `${BRAND.name} couldn't check the reply to ${row.author} on ${pname(row.platform)} (${code})`);
     const next = replyOutcome({ code, stage });
     if (next === "check_first") {
       await audit(COMMENT_AUDIT.failed, `The browser stopped after typing the reply to ${row.author} on ${pname(row.platform)} (${code}): looking before any second try`);

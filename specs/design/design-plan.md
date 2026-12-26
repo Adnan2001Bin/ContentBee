@@ -1,5 +1,8 @@
 # ContentBee design plan (F1)
 
+> History. Since BR1 (2026-12-26) the product is TrendBerry, and the colours (§2), the bee idea and the hexagon motif were replaced:
+> see [design-system.md](design-system.md) §0–§1 and §5. The layout, type, spacing and motion decisions still hold.
+
 Status: **approved** (2026-12-07), with the recommended options and an editable brand colour (see §2 "The brand colour is editable" and §10). Any of these can be changed later.
 Research behind it: [research-summary.md](research-summary.md). Pages: [../frontend/pages.md](../frontend/pages.md). Mock data: [../frontend/mock-data.md](../frontend/mock-data.md).
 

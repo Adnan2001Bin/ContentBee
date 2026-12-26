@@ -6,6 +6,7 @@
    hashtag suggestions can swallow words) → Post once. Then LinkedIn's "View post" link, else the newest posts of the
    account are looked through for the text. Anything that isn't as expected before the button stops with nothing posted;
    after the button the answer is "maybe posted" and ContentBee looks before a person may try again. */
+import { BRAND } from "@contentbee/shared/brand";
 import type { JobBody } from "@contentbee/shared/rules/browser-protocol";
 import { click, clickTrusted, deepAll, DriverError, isEnabled, pickerHook, prefixOf, setFiles, sleep, typeCaption, visible, waitFor, type DriverCtx, type StepResult } from "../common";
 import { squash } from "../comments-common";
@@ -160,7 +161,7 @@ async function attach(sel: LinkedInSelectors, c: Composer, body: Publish, ctx: D
   // LinkedIn may open the computer's file window at once: the hook stops it and catches the file input instead
   const hook = pickerHook();
   try {
-    if (!(await hook.arm())) throw new DriverError("ui_changed", "LinkedIn's page didn't let ContentBee add the file, so nothing was posted.");
+    if (!(await hook.arm())) throw new DriverError("ui_changed", `LinkedIn's page didn't let ${BRAND.name} add the file, so nothing was posted.`);
     await ctx.pace();
     click(add);
     let asked = 0;

@@ -54,7 +54,7 @@ export function ClientsPage() {
   const { clients, limit } = q.data;
   if (!clients.length) return (
     <>{head}
-      <Card pad="lg" className="hex-bg flex flex-col items-start gap-3">
+      <Card pad="lg" className="berry-bg flex flex-col items-start gap-3">
         <h2 className="font-heading text-2xl font-semibold">Add your first client</h2>
         <p className="max-w-[420px] text-muted-foreground">Each client gets their own workspace. Nothing mixes.</p>
         {add}
@@ -105,7 +105,7 @@ export function ClientsPage() {
                   return (
                     <tr key={c.id} className={cn("border-b border-line last:border-0 hover:bg-sunken/60 max-md:grid max-md:grid-cols-[1fr_auto] max-md:gap-x-3 max-md:gap-y-1.5 max-md:p-4", isCurrent && "bg-brand-tint/40")}>
                       <th scope="row" className="px-4 py-3 text-left font-normal max-md:col-start-1 max-md:row-start-1 max-md:p-0">
-                        <button type="button" onClick={() => open(c)} className="flex items-center gap-3 rounded-sm text-left outline-none focus-visible:shadow-glow" aria-label={`Open ${name}`}>
+                        <button type="button" onClick={() => open(c)} className="flex items-center gap-3 rounded-sm text-left outline-none focus-visible:shadow-focus" aria-label={`Open ${name}`}>
                           <WorkspaceLogo initials={c.initials} color={c.color} size="sm" />
                           <span className="min-w-0"><b className="block truncate">{name}{isCurrent && <span className="ml-1.5 text-xs font-normal text-muted-foreground">(current)</span>}</b><span className="text-xs text-muted-foreground">{c.country} · {c.currency}</span></span>
                         </button>

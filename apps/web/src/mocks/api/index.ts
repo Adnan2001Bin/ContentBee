@@ -1,5 +1,6 @@
 /* Mock API: the same function names the real API will have. In-memory state, realistic delays, and
    forced loading / empty / error states from the scenario panel. Components reach this only through src/lib/api. */
+import { BRAND } from "@contentbee/shared/brand";
 import { instantToWallTime } from "@contentbee/shared/rules/format";
 import { initialsOf, workspaceLabel } from "@contentbee/shared/rules/initials";
 import { waitingForApproval } from "@contentbee/shared/rules/posts";
@@ -129,7 +130,7 @@ export const mockApi = {
         try {
           return (await oauthAdapter(platform).handleCallback(code, state)) as OAuthAccount[];
         } catch (e) {
-          if (e instanceof PermissionDeniedError) throw new ApiError(`You didn't allow ContentBee to post on ${registry.manifest(platform).name}. Nothing was connected.`, "permission_denied");
+          if (e instanceof PermissionDeniedError) throw new ApiError(`You didn't allow ${BRAND.name} to post on ${registry.manifest(platform).name}. Nothing was connected.`, "permission_denied");
           throw new ApiError(e instanceof Error ? e.message : "The login didn't finish.", "invalid");
         }
       }),

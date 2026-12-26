@@ -167,7 +167,7 @@ export function BrowserRouteSection() {
         <DialogContent className="sm:max-w-[520px]">
           <DialogHeader><DialogTitle>{t.riskTitle}</DialogTitle><DialogDescription>{named(t.riskBody[0])}</DialogDescription></DialogHeader>
           <div className="flex flex-col gap-2 text-sm">{t.riskBody.slice(1).map((p) => <p key={p}>{named(p)}</p>)}</div>
-          <label className="flex items-start gap-2.5 text-sm font-semibold"><input type="checkbox" checked={understood} onChange={(e) => setUnderstood(e.target.checked)} className="mt-0.5 size-4 accent-[var(--brand-600)]" />{t.riskCheckbox}</label>
+          <label className="flex items-start gap-2.5 text-sm font-semibold"><input type="checkbox" checked={understood} onChange={(e) => setUnderstood(e.target.checked)} className="mt-0.5 size-4 accent-brand" />{t.riskCheckbox}</label>
           <DialogFooter>
             <Button variant="ghost" onClick={() => setRisk(false)}>Cancel</Button>
             <Button disabled={!understood} loading={setRoute.isPending} onClick={() => setRoute.mutate({ route: "browser", understood: true })}>{t.riskConfirm}</Button>

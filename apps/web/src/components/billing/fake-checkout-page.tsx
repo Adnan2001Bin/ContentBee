@@ -13,6 +13,7 @@ import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { ErrorState } from "@/components/ui/states";
 import { api } from "@/lib/api";
+import { BRAND } from "@contentbee/shared/brand";
 import { FAKE_TEST_CARDS } from "@contentbee/shared/rules/billing";
 import { formatMoney } from "@contentbee/shared/rules/format";
 
@@ -37,13 +38,13 @@ export function FakeCheckoutPage() {
         <span><b>Test checkout.</b> No money moves. Use a test card below, never a real one.</span>
       </div>
       {!id || q.isError ? (
-        <ErrorState title="This checkout has expired" body={q.error?.message ?? "Start again from ContentBee."} />
+        <ErrorState title="This checkout has expired" body={q.error?.message ?? `Start again from ${BRAND.name}.`} />
       ) : !s ? (
         <Skeleton className="h-80" />
       ) : (
         <Card pad="lg" className="flex flex-col gap-4">
           <div className="flex items-center justify-between gap-2">
-            <h1 className="text-xl font-semibold">{s.kind === "card" ? "Update your card" : `ContentBee ${s.plan?.name ?? ""}`}</h1>
+            <h1 className="text-xl font-semibold">{s.kind === "card" ? "Update your card" : `${BRAND.name} ${s.plan?.name ?? ""}`}</h1>
             <Badge>Fake provider</Badge>
           </div>
           {s.plan && (
@@ -54,7 +55,7 @@ export function FakeCheckoutPage() {
             </dl>
           )}
           {s.status !== "open" ? (
-            <p role="status">This checkout is finished. <a className="font-semibold underline" href={s.returnUrl}>Back to ContentBee</a></p>
+            <p role="status">This checkout is finished. <a className="font-semibold underline" href={s.returnUrl}>Back to {BRAND.name}</a></p>
           ) : (
             <form className="flex flex-col gap-3" onSubmit={(e) => { e.preventDefault(); setError(null); pay.mutate(false); }}>
               <label className="flex flex-col gap-1 text-sm font-medium">Card number<Input inputMode="numeric" autoComplete="off" value={card} onChange={(e) => setCard(e.target.value)} placeholder="4242 4242 4242 4242" aria-invalid={!!error} /></label>

@@ -3,6 +3,7 @@
    and the post in detail: a preview per platform version, the quality check, and Approve / Edit / Reject (with a
    reason the AI learns from) / New image. Keyboard: A approve, R reject, J/K next and previous.
    (R4) A "Comments" view (?tab=comments): new comments on the own posts with suggested replies (comments-inbox.tsx). */
+import { BRAND } from "@contentbee/shared/brand";
 import { trendPostLine } from "@contentbee/shared/rules/trend-check";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { AlertTriangle, Check, CheckCheck, ChevronLeft, ChevronRight, Clapperboard, Clock, ImagePlus, Inbox, OctagonAlert, PenLine, Send, ShieldAlert, Sparkles, TrendingUp, Undo2, Workflow, Wrench, X } from "lucide-react";
@@ -304,7 +305,7 @@ function Detail({ p, list, onGo, ws, products, fmt, onDone }: { p: ContentItem; 
       {/* (I1) the post waits for the owner's photo: add it, or approve it as a text post where the platforms take one */}
       {photoNeed ? (
         <Alert tone="warn" icon={<ImagePlus />} className="mx-5 mt-4" data-testid="needs-photo">
-          <b>{needText(photoNeed)}</b> Add your own photo: ContentBee posts it exactly as you upload it.{" "}
+          <b>{needText(photoNeed)}</b> Add your own photo: {BRAND.name} posts it exactly as you upload it.{" "}
           {textPost.ok ? <>Or approve it without one: {textPost.note}</> : textPost.note}
         </Alert>
       ) : null}

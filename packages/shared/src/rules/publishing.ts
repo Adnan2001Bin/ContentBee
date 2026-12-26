@@ -3,6 +3,7 @@
    status from its platform jobs. No I/O, no clock: callers pass the times. */
 import type { Format, MediaRef, PublishErrorClass, PublishResult } from "../platforms/types";
 import type { AccountHealth, PostStatus, PublishJobState } from "../types";
+import { BRAND } from "../brand";
 
 /** Waits before the automatic retries of a transient failure: 30 s → 2 min → 10 min (architecture §15). */
 export const RETRY_DELAYS_MS: readonly number[] = [30_000, 120_000, 600_000];
@@ -28,7 +29,7 @@ export const STEP_NOTES = ["Checking the account", "Preparing the media", "Uploa
  *  The engine waits (no try used) for `retryAfterMs`, else for the default. */
 export const RATE_LIMITED = { account: "rate_limited", app: "app_rate_limited", defaultWaitMs: 5 * 60_000 } as const;
 
-export const MISSED_TEXT = "It missed its time while ContentBee was offline. Nothing was posted.";
+export const MISSED_TEXT = `It missed its time while ${BRAND.name} was offline. Nothing was posted.`;
 export const STOPPED_TEXT = "Stopped. We will not retry by ourselves.";
 
 type Failure = Extract<PublishResult, { ok: false }>;

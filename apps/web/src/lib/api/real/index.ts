@@ -8,6 +8,7 @@
    mock's role checks and the real role agree in mixed mode. That bridge goes away when the last area switches. */
 import { mockApi, type PostDraft, type PostFilter } from "@/mocks/api";
 import { getDb, commit } from "@/mocks/state";
+import { BRAND } from "@contentbee/shared/brand";
 import { ApiError, EVENTS_PATH, LIVE_EVENT_TYPES, type LiveEvent } from "@contentbee/shared/contract";
 import type { OAuthAccount } from "@/mocks/api/onboarding";
 import type { z } from "zod";
@@ -643,7 +644,7 @@ const analytics: Analytics = {
   },
   // (A9) a lesson's Undo / Bring it back (by id), and "Refresh": the learning job, followed to its end
   undoLesson: (id, undone = true) => wcall("analytics.undoLesson", { params: { id }, body: { undone } }),
-  learn: async () => followJob(await wcall<AiJobView>("analytics.learn", { body: {} }), "ContentBee is still learning. Check again in a minute."),
+  learn: async () => followJob(await wcall<AiJobView>("analytics.learn", { body: {} }), `${BRAND.name} is still learning. Check again in a minute.`),
   exportCsv: (period, platforms) => wcall<Download>("analytics.exportCsv", { query: { period, platform: platforms?.length ? platforms : undefined } }),
   reportPdf: () => wcall<Download>("analytics.reportPdf"),
 };

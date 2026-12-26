@@ -9,7 +9,7 @@ const tab = (page: Page, name: string) => page.getByRole("tab", { name: new RegE
 test("profile and brand kit save as you type and survive a reload", async ({ page }) => {
   await logIn(page, OWNER);
   await page.goto("/app/brand");
-  await expect(page.getByRole("heading", { level: 1, name: "Everything ContentBee knows about Fashion Store" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: "Everything TrendBerry knows about Fashion Store" })).toBeVisible();
   const city = page.getByLabel("City");
   const before = await city.inputValue();
   await city.fill("Round Rock");

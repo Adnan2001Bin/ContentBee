@@ -58,7 +58,7 @@ test.describe("Telegram", () => {
 
     await force(page, "Empty");
     await expect(page.getByRole("heading", { name: "Link Telegram to approve from your phone" })).toBeVisible();
-    await expect(page.getByText("BEE-4821")).toBeVisible();
+    await expect(page.getByText("TB-4821")).toBeVisible();
     await force(page, "Error");
     await expect(page.getByText("Your bot can't reach you on Telegram")).toBeVisible();
   });
@@ -152,7 +152,7 @@ test.describe("automation", () => {
     await page.goto("/app/automation");
     const sw = page.getByRole("switch", { name: "Plan next week automatically" });
     await expect(sw).toBeChecked();
-    await expect(page.getByText(/Every Monday, after the weekly research, ContentBee plans next week and sends a Telegram summary/)).toBeVisible();
+    await expect(page.getByText(/Every Monday, after the weekly research, TrendBerry plans next week and sends a Telegram summary/)).toBeVisible();
     await sw.click();
     await expect(page.getByText("Next week won't be planned automatically")).toBeVisible();
     await expect(sw).not.toBeChecked();
@@ -163,7 +163,7 @@ test.describe("automation", () => {
     await page.getByRole("link", { name: "Automation" }).first().click();
     await expect(page.getByRole("switch", { name: "Plan next week automatically" })).not.toBeChecked();
     await page.getByRole("switch", { name: "Plan next week automatically" }).click();
-    await expect(page.getByText("ContentBee will plan next week for you")).toBeVisible();
+    await expect(page.getByText("TrendBerry will plan next week for you")).toBeVisible();
   });
 
   test("pause all and resume; error state", async ({ page }) => {

@@ -5,19 +5,25 @@ import { appendSentence, changeIntro, keepWhen, newLinkCode, normalizeLinkCode, 
 const ctx = { scheduledAt: "2026-04-07T18:00", nowWall: "2026-04-06T15:00", defaultLanguage: "en", captionLanguages: ["en", "es"] };
 
 describe("link codes", () => {
-  it("are BEE- and 6 easy characters", () => {
+  it("are TB- and 6 easy characters", () => {
     const code = newLinkCode((n) => Uint8Array.from({ length: n }, (_, i) => i * 37));
-    expect(code).toMatch(/^BEE-[A-HJ-KMNP-Z2-9]{6}$/);
-    expect(code.slice(4)).not.toMatch(/[01OIL]/);
+    expect(code).toMatch(/^TB-[A-HJ-KMNP-Z2-9]{6}$/);
+    expect(code.slice(3)).not.toMatch(/[01OIL]/);
   });
 
   it("are read back however they were typed or sent with /start", () => {
-    expect(normalizeLinkCode("BEE-ABC234")).toBe("BEE-ABC234");
-    expect(normalizeLinkCode("/start BEE-ABC234")).toBe("BEE-ABC234");
-    expect(normalizeLinkCode(" bee abc234 ")).toBe("BEE-ABC234");
-    expect(normalizeLinkCode("beeabc234")).toBe("BEE-ABC234");
+    expect(normalizeLinkCode("TB-ABC234")).toBe("TB-ABC234");
+    expect(normalizeLinkCode("/start TB-ABC234")).toBe("TB-ABC234");
+    expect(normalizeLinkCode(" tb abc234 ")).toBe("TB-ABC234");
+    expect(normalizeLinkCode("tbabc234")).toBe("TB-ABC234");
+    // a slip of the finger is still a code (the bot says it doesn't work)
+    expect(normalizeLinkCode("TB-ABCO34")).toBe("TB-ABCO34");
     expect(normalizeLinkCode("hello")).toBeNull();
-    expect(normalizeLinkCode("BEE-ABC23")).toBeNull();
+    expect(normalizeLinkCode("TB-ABC23")).toBeNull();
+  });
+
+  it("(BR1) an ordinary message is never taken for a code", () => {
+    for (const t of ["tbc today", "TBD later", "tb report", "trend report", "TB", "tb-", "post it at 9 pm"]) expect(normalizeLinkCode(t), t).toBeNull();
   });
 });
 

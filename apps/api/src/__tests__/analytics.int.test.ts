@@ -71,7 +71,7 @@ describe.skipIf(!run)("analytics (B10)", () => {
     const csv = await demo.get("/v1/analytics/export.csv?period=30");
     expect(csv.statusCode).toBe(200);
     expect(csv.headers["content-type"]).toMatch(/^text\/csv/);
-    expect(csv.headers["content-disposition"]).toBe('attachment; filename="contentbee-results-30-days-2026-04-06.csv"');
+    expect(csv.headers["content-disposition"]).toBe('attachment; filename="trendberry-results-30-days-2026-04-06.csv"');
     expect(csv.headers["cache-control"]).toBe("private, no-store");
     expect(csv.body.startsWith("\uFEFF\"Metric\",\"Value\"")).toBe(true);
     expect(csv.body).toContain('"Facebook reach"');

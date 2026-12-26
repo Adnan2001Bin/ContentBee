@@ -7,6 +7,7 @@
 import { createHash, createHmac, randomUUID, timingSafeEqual } from "node:crypto";
 import type { Clock } from "@contentbee/config";
 import { billingRepo, withSystem, type Db } from "@contentbee/db";
+import { BRAND } from "@contentbee/shared/brand";
 import { cardBrand, fakeCardBehavior, GRACE_DAYS, priceOf, prorate, type Cycle, type FakeCardBehavior } from "@contentbee/shared/rules/billing";
 import type { PlanId } from "@contentbee/shared/types";
 import type { BillingEvent, BillingProvider, CardSnapshot, CardUpdateInput, CheckoutInput, Custom, RefundSnapshot, SubSnapshot, TxSnapshot } from "./provider";
@@ -137,7 +138,7 @@ export class FakeBillingProvider implements BillingProvider {
   /** The person pays on the hosted page (a test card, or the saved one). */
   async pay(id: string, input: { card?: string; exp?: string; cvc?: string; useSaved?: boolean }): Promise<{ returnUrl: string }> {
     const session = await this.get<FakeSession>(id);
-    if (!session) throw new FakeProviderError("not_found", "This checkout has expired. Start again from ContentBee.");
+    if (!session) throw new FakeProviderError("not_found", `This checkout has expired. Start again from ${BRAND.name}.`);
     if (session.status !== "open") throw new FakeProviderError("conflict", "This checkout is already finished.");
     const now = this.d.clock.now();
     let customerId = session.customerId;

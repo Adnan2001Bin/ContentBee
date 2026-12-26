@@ -1,5 +1,6 @@
 /* Mock accounts + publishing-queue API additions (F10): the "after the token ends" demo switch, coming-soon
    sign-up, starting a live publish, and retries (also with a smaller image). */
+import { BRAND } from "@contentbee/shared/brand";
 import { registry } from "@contentbee/shared/platforms/registry";
 import type { PlatformId } from "@contentbee/shared/platforms/types";
 import { publishVersion } from "../publishing";
@@ -98,7 +99,7 @@ export const publishExtraApi = {
       // (X1 round 9) a post we pressed Publish on but couldn't confirm goes again only when the person chose "Post again"
       if (job.needsCheck && !opts.repost) throw new ApiError(`We pressed Publish on ${name} before and couldn't confirm the post. Check your page, then choose “It's there” or “Post again”.`, "conflict");
       if (job.needsCheck) delete job.needsCheck;
-      if (opts.smallerImage) addAudit("ContentBee AI", "ai", `Made the image for “${post.title}” smaller (1080 px) for ${name}`);
+      if (opts.smallerImage) addAudit(BRAND.ai, "ai", `Made the image for “${post.title}” smaller (1080 px) for ${name}`);
       const res = await publishVersion(post, job.platform);
       const all = db.jobs.filter((j) => j.postId === post.id);
       if (all.every((j) => j.state === "published")) {

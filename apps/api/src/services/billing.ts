@@ -6,6 +6,7 @@ import { BillingError, FakeBillingProvider, FakeProviderError, applyEvent, handl
 import * as core from "@contentbee/billing";
 import { insertIdeas } from "@contentbee/ai";
 import { billingRepo, withWorkspace, workspacesRepo, type ScopedTx } from "@contentbee/db";
+import { BRAND } from "@contentbee/shared/brand";
 import { instantToWallTime } from "@contentbee/shared/rules/format";
 import { billingDay, CHECKOUT_TEXT, daysLeft, gateText, lowestPlanWith, READ_ONLY_TEXT, trialRunsText, type Gate } from "@contentbee/shared/rules/billing";
 import { dayKey } from "@contentbee/shared/rules/format";
@@ -33,7 +34,7 @@ export function billingDeps(d: ServiceDeps): BillingDeps {
     appOrigin: d.appOrigin,
     notifier: d.bot ?? null,
     events: d.engine?.events ?? null,
-    mailer: { send: (m) => d.email.send({ to: m.to, subject: m.subject, text: m.text, ...(m.link ? { link: m.link } : {}), kind: "billing" }) },
+    mailer: { send: (m) => d.email.send({ to: m.to, subject: m.subject, text: m.text, ...(m.link ? { link: m.link } : {}), ...(m.button ? { button: m.button } : {}), kind: "billing" }) },
     devTools: !!b.devTools,
   };
 }
@@ -100,7 +101,7 @@ function fake(d: ServiceDeps): FakeBillingProvider {
 
 export async function fakeSession(d: ServiceDeps, id: string) {
   const s = await fake(d).session(id);
-  if (!s) throw new HttpError("not_found", "This checkout has expired. Start again from ContentBee.");
+  if (!s) throw new HttpError("not_found", `This checkout has expired. Start again from ${BRAND.name}.`);
   const locale = F.billing.locale;
   return {
     id: s.id,

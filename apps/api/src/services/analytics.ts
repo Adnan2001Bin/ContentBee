@@ -4,6 +4,7 @@
 import { accountsRepo, analyticsRepo, automationRepo, insightsRepo, learningRepo, withWorkspace, workspacesRepo, type ScopedTx } from "@contentbee/db";
 import { startLearning, type JobView } from "@contentbee/ai";
 import { analyticsPlace, insightExplanation, LEARN_DAYS, metricPosts, resultsFor, weeklyReportFor } from "@contentbee/engine";
+import { BRAND } from "@contentbee/shared/brand";
 import { registry } from "@contentbee/shared/platforms/registry";
 import type { PlatformId } from "@contentbee/shared/platforms/types";
 import { firstWeek as firstWeekOf, formatName, lift, resultsCsv, type FirstWeek, type Period, type PeriodResults } from "@contentbee/shared/rules/analytics";
@@ -159,7 +160,7 @@ export function exportCsv(d: ServiceDeps, ctx: WorkspaceCtx, q: PeriodQuery): Pr
     const platforms = mine.filter((id) => !only || only.includes(id)).map((id) => ({ id, name: registry.manifest(id).name }));
     // A byte-order mark so spreadsheet apps read the names as UTF-8.
     const csv = `\uFEFF${resultsCsv(resultsFor(p, q.period, only), platforms)}`;
-    return { body: Buffer.from(csv, "utf8"), mime: "text/csv; charset=utf-8", filename: `contentbee-results-${q.period}-days-${p.today}.csv` };
+    return { body: Buffer.from(csv, "utf8"), mime: "text/csv; charset=utf-8", filename: `${BRAND.slug}-results-${q.period}-days-${p.today}.csv` };
   });
 }
 
@@ -168,13 +169,13 @@ export function reportPdf(d: ServiceDeps, ctx: WorkspaceCtx): Promise<FileOut> {
     const p = await analyticsPlace(s, d.clock.now());
     const { report, week } = await weeklyReportFor(s, p);
     const bytes = await weeklyReportPdf({
-      workspace: (await workspacesRepo.getCurrent(s))?.name || "ContentBee",
+      workspace: (await workspacesRepo.getCurrent(s))?.name || BRAND.name,
       report,
       kpis: week.kpis,
       value: (k) => kpiValue(k, p.region.locale),
       delta: (k) => kpiDelta(k, p.region.locale),
       madeOn: `Made on ${p.fmt.longDate(p.updatedAt)}, ${p.fmt.time(p.updatedAt)}`,
     });
-    return { body: Buffer.from(bytes), mime: "application/pdf", filename: `contentbee-weekly-report-${p.today}.pdf` };
+    return { body: Buffer.from(bytes), mime: "application/pdf", filename: `${BRAND.slug}-weekly-report-${p.today}.pdf` };
   });
 }

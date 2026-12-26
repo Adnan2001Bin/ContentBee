@@ -10,6 +10,7 @@ import { checkStop } from "../trend-common";
 import { checkGone, postRoot } from "./metrics";
 import { FACEBOOK, type FacebookSelectors } from "./selectors";
 import { commentsInboxUrl } from "./urls";
+import { BRAND } from "@contentbee/shared/brand";
 
 export const DRIVER_VERSION = "facebook.comments@2";
 
@@ -19,8 +20,8 @@ function commentsPage(): FacebookSelectors {
   const sel = FACEBOOK[uiLang()];
   if (!sel) throw new DriverError("unsupported_language", "Facebook is set to a language the extension can't read yet. Switch Facebook to English and try again.");
   checkStop("Facebook");
-  if (sel.blockedUrl.test(location.pathname)) throw new DriverError("checkpoint", "Facebook is asking for a security check, so ContentBee stopped reading there. Open Facebook, finish what it asks, then press Resume in ContentBee.");
-  if (document.querySelector(sel.loginPassword)) throw new DriverError("not_logged_in", "You're not logged in to Facebook in this browser, so ContentBee stopped reading there. Log in, then press Resume in ContentBee.");
+  if (sel.blockedUrl.test(location.pathname)) throw new DriverError("checkpoint", `Facebook is asking for a security check, so ${BRAND.name} stopped reading there. Open Facebook, finish what it asks, then press Resume in ${BRAND.name}.`);
+  if (document.querySelector(sel.loginPassword)) throw new DriverError("not_logged_in", `You're not logged in to Facebook in this browser, so ${BRAND.name} stopped reading there. Log in, then press Resume in ${BRAND.name}.`);
   return sel;
 }
 
@@ -113,7 +114,7 @@ export async function reply(body: PostReplyBody, ctx: DriverCtx): Promise<StepRe
   // someone else, else ask to look for the Pages again.
   if (!body.account.assetId) {
     guardIdentity(identityOf(sel.identity, body.account, sel.comment), "Facebook", body.account);
-    throw new DriverError("account_not_found", "ContentBee can only reply as your Page through Meta Business Suite, and it doesn't know the Page's Business Suite id yet, so nothing was typed. In ContentBee, open Accounts and look for your Pages again.");
+    throw new DriverError("account_not_found", `${BRAND.name} can only reply as your Page through Meta Business Suite, and it doesn't know the Page's Business Suite id yet, so nothing was typed. In ${BRAND.name}, open Accounts and look for your Pages again.`);
   }
   return { next: { url: commentsInboxUrl(body.account.assetId), action: "replyInbox" } };
 }
@@ -153,7 +154,7 @@ export async function replyInbox(body: PostReplyBody, ctx: DriverCtx): Promise<S
   const sel = commentsPage();
   const asset = new URL(location.href).searchParams.get("asset_id");
   // ContentBee must be sure this inbox acts as the Page: the address must still name the Page's own asset id
-  if (!body.account.assetId || !asset) throw new DriverError("ui_changed", "ContentBee couldn't confirm that Meta Business Suite opened your Page (its address lost the Page's id), so nothing was typed.");
+  if (!body.account.assetId || !asset) throw new DriverError("ui_changed", `${BRAND.name} couldn't confirm that Meta Business Suite opened your Page (its address lost the Page's id), so nothing was typed.`);
   if (asset !== body.account.assetId) throw new DriverError("wrong_account", "Meta Business Suite opened another Page than yours, so nothing was typed.");
   // only the Facebook comments view: anything else (Messenger, all messages) is never read
   if (!sel.inboxPath.test(location.pathname)) throw new DriverError("ui_changed", `Meta Business Suite didn't open the Facebook comments inbox, so nothing was typed. [path ${location.pathname.split("/").slice(1, 4).join("/").slice(0, 40)}]`);
@@ -197,7 +198,7 @@ export async function replyInbox(body: PostReplyBody, ctx: DriverCtx): Promise<S
   try {
     await waitFor(() => !(box.isConnected && boxText(box).toLowerCase().includes(want)) && pageReplyShows(want, body.account, box), "the reply after sending it", 15_000, ctx);
   } catch (err) {
-    if (box.isConnected && boxText(box).toLowerCase().includes(want)) throw new DriverError("ui_changed", "The reply stayed in the reply box after sending it, so Facebook didn't take it. ContentBee will look before trying again.", "after_submit");
+    if (box.isConnected && boxText(box).toLowerCase().includes(want)) throw new DriverError("ui_changed", `The reply stayed in the reply box after sending it, so Facebook didn't take it. ${BRAND.name} will look before trying again.`, "after_submit");
     throw err;
   }
   ctx.progress("reply_seen");

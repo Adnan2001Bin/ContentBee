@@ -4,6 +4,7 @@
    The demo person in the admin area is Avery Quinn, a Super admin whose two-step login isn't set up yet.
    (AD2) Every workspace also has its billing, and there are a few jobs that failed or hang (System health). The demo
    shop's own billing lives with the app (mocks/api/billing.ts). */
+import { BRAND } from "@contentbee/shared/brand";
 import * as F from "@contentbee/shared/fixtures";
 import { BUILT_IN_ROLES, SUPER_ADMIN } from "@contentbee/shared/rules/admin-permissions";
 import { GRACE_DAYS, priceOf, READ_ONLY_DAYS, TRIAL, type Cycle, type SubStatus } from "@contentbee/shared/rules/billing";
@@ -95,7 +96,7 @@ export type MockAdmin = {
 
 const DAY = 864e5;
 const TWO_STEP_KEY = "cb:mock-admin-2fa";
-export const MOCK_STAFF_EMAIL = "avery@contentbee.example";
+export const MOCK_STAFF_EMAIL = `avery@${BRAND.slug}.example`;
 /** The demo's authenticator key (a made-up example key; the mock accepts any 6 digits except 000000). */
 export const MOCK_TOTP_SECRET = "JBSWY3DPEHPK3PXP";
 
@@ -212,9 +213,9 @@ function seedAdmin(now: number): MockAdmin {
 
   // staff
   person({ id: "u-avery", name: "Avery Quinn", email: MOCK_STAFF_EMAIL, createdAt: now - 200 * DAY, lastSeenAt: now - 60_000 });
-  person({ id: "u-jordan", name: "Jordan Lee", email: "jordan@contentbee.example", createdAt: now - 150 * DAY, lastSeenAt: now - 2 * 3600_000, twoFactor: true });
-  person({ id: "u-mina", name: "Mina Okoro", email: "mina@contentbee.example", createdAt: now - 90 * DAY, lastSeenAt: now - DAY, twoFactor: true, methods: ["password", "google"] });
-  person({ id: "u-leo", name: "Leo Brandt", email: "leo@contentbee.example", createdAt: now - 300 * DAY, lastSeenAt: now - 80 * DAY, twoFactor: true });
+  person({ id: "u-jordan", name: "Jordan Lee", email: `jordan@${BRAND.slug}.example`, createdAt: now - 150 * DAY, lastSeenAt: now - 2 * 3600_000, twoFactor: true });
+  person({ id: "u-mina", name: "Mina Okoro", email: `mina@${BRAND.slug}.example`, createdAt: now - 90 * DAY, lastSeenAt: now - DAY, twoFactor: true, methods: ["password", "google"] });
+  person({ id: "u-leo", name: "Leo Brandt", email: `leo@${BRAND.slug}.example`, createdAt: now - 300 * DAY, lastSeenAt: now - 80 * DAY, twoFactor: true });
 
   // the demo shop (Fashion Store) and its team
   const demoRegion = F.workspace.region;
@@ -279,14 +280,14 @@ function seedAdmin(now: number): MockAdmin {
   const iso = (t: number) => new Date(t).toISOString();
   const row = (id: string, at: number, staffId: string | null, label: string, permission: string, action: string, targetType: string, targetId: string | null, targetLabel: string, reason: string, detail: Record<string, unknown> = {}): AdminAuditRow =>
     ({ id, at: iso(at), staff: { id: staffId, label }, permission, action, targetType, targetId, targetLabel, reason, detail, ip: staffId ? "203.0.113.7" : null });
-  const avery = "Avery Quinn (avery@contentbee.example)";
-  const jordan = "Jordan Lee (jordan@contentbee.example)";
+  const avery = `Avery Quinn (avery@${BRAND.slug}.example)`;
+  const jordan = `Jordan Lee (jordan@${BRAND.slug}.example)`;
   const audit: AdminAuditRow[] = [
     row("aa-6", now - 2 * DAY, "u-avery", avery, "workspaces.suspend", "workspace.suspended", "workspace", "ws-g8", SHOPS[7], "Spam reports from the platform about this Page."),
     row("aa-5", now - 3 * DAY, "u-jordan", jordan, "workspaces.view_as", "workspace.viewed_as", "workspace", "ws-g3", SHOPS[2], "Ticket 4121: posts missing from the calendar.", { minutes: 30 }),
-    row("aa-4", now - 40 * DAY, "u-avery", avery, "staff.manage", "staff.disabled", "user", "u-leo", "leo@contentbee.example", "Left the company."),
-    row("aa-3", now - 90 * DAY, "u-avery", avery, "staff.manage", "staff.added", "user", "u-mina", "mina@contentbee.example", "Joined to look after billing.", { role: "billing" }),
-    row("aa-2", now - 150 * DAY, "u-avery", avery, "staff.manage", "staff.added", "user", "u-jordan", "jordan@contentbee.example", "Joined the support team.", { role: "support" }),
+    row("aa-4", now - 40 * DAY, "u-avery", avery, "staff.manage", "staff.disabled", "user", "u-leo", `leo@${BRAND.slug}.example`, "Left the company."),
+    row("aa-3", now - 90 * DAY, "u-avery", avery, "staff.manage", "staff.added", "user", "u-mina", `mina@${BRAND.slug}.example`, "Joined to look after billing.", { role: "billing" }),
+    row("aa-2", now - 150 * DAY, "u-avery", avery, "staff.manage", "staff.added", "user", "u-jordan", `jordan@${BRAND.slug}.example`, "Joined the support team.", { role: "support" }),
     row("aa-1", now - 200 * DAY, null, "Command line", "staff.manage", "staff.added", "user", "u-avery", MOCK_STAFF_EMAIL, "Granted from the command line (admin:grant)", { role: SUPER_ADMIN }),
   ];
   const on = rememberedTwoStep();

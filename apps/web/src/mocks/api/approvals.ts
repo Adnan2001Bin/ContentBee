@@ -1,5 +1,6 @@
 /* Mock approvals + Telegram + automation API (F9). The Telegram simulator works on the same posts as the app:
    pressing ✅ Approve in the chat approves the post everywhere, and approving in the app shows in the chat. */
+import { BRAND } from "@contentbee/shared/brand";
 import { captionPrice } from "@contentbee/shared/rules/business-kind";
 import { editWords } from "@contentbee/shared/rules/captions";
 import { regionFmt, inSentence } from "@contentbee/shared/rules/region";
@@ -107,7 +108,7 @@ export const approvalsApi = {
 
 /* ---------- Telegram (the bot's rules are shared with the real bot: shared/rules/telegram.ts) ---------- */
 /** The demo's bot (the real one comes from the server's TELEGRAM_BOT_USERNAME). */
-export const DEMO_BOT = "ContentBeeBot";
+export const DEMO_BOT = BRAND.demoBot;
 
 function say(m: Omit<TelegramMessage, "id" | "at">): TelegramMessage {
   const msg = { id: nextId("tg"), at: nowWall(), ...m };
@@ -170,7 +171,7 @@ export const telegramApi = {
   test: () =>
     authWrite(() => {
       if (!me().telegramLinked) throw new ApiError("Link Telegram first: open the bot and send your code.", "invalid");
-      say({ kind: "bot", text: `👋 Hi ${me().name}! This is a test from ContentBee (${getDb().workspace.name}). Posts that need you will arrive here.` });
+      say({ kind: "bot", text: `👋 Hi ${me().name}! This is a test from ${BRAND.name} (${getDb().workspace.name}). Posts that need you will arrive here.` });
       return { sent: true };
     }),
 
@@ -222,13 +223,13 @@ export const telegramApi = {
         case "new_image": {
           // (I1) the image engine is off: an old message's button points to the owner's own photo
           markDone(m, "info", "📷 Add your photo in the app");
-          say({ kind: "bot", text: "ContentBee doesn't make images: your posts use your own photos, exactly as you upload them. Add or change the photo in the app.", link: { href: `/app/studio/${p!.id}`, label: "Add a photo" } });
+          say({ kind: "bot", text: `${BRAND.name} doesn't make images: your posts use your own photos, exactly as you upload them. Add or change the photo in the app.`, link: { href: `/app/studio/${p!.id}`, label: "Add a photo" } });
           break;
         }
         case "new_video":
           // (V1) ContentBee doesn't make videos: an old message's button points to the editor's upload
           markDone(m, "info", "🎬 Upload your video in the editor");
-          say({ kind: "bot", text: "ContentBee doesn't make videos. Upload your own video in the editor.", link: { href: `/app/studio/${p!.id}`, label: "Open the editor" } });
+          say({ kind: "bot", text: `${BRAND.name} doesn't make videos. Upload your own video in the editor.`, link: { href: `/app/studio/${p!.id}`, label: "Open the editor" } });
           break;
         case "change_time":
           markDone(m, "info", "🕒 Picking a time");
@@ -387,7 +388,7 @@ export function demoMediaAsk(): { ok: boolean; message: string } {
   p.media = undefined;
   if (p.status !== "review") {
     p.status = "review";
-    addAudit("ContentBee AI", "ai", `“${p.title}” has no photo any more: it waits for approval again`);
+    addAudit(BRAND.ai, "ai", `“${p.title}” has no photo any more: it waits for approval again`);
   }
   return askFor(p) ?? { ok: false, message: "That post doesn't need a photo." };
 }
@@ -400,9 +401,9 @@ export function askFor(p: ContentItem): { ok: boolean; message: string } | null 
   const ok = need.kind !== "video" && plan.keep.length > 0;
   const text = askText({ title: p.title, need, when: inSentence(fmt().when(p.scheduledAt)), note: ok ? textPostNote(plan, plainNames) : null });
   addNotification("media_needed", text);
-  addAudit("ContentBee AI", "ai", `Asked for ${need.kind === "video" ? "a video" : "a photo"} for “${p.title}” (${MEDIA_ASK_HOURS} hours ahead)`);
+  addAudit(BRAND.ai, "ai", `Asked for ${need.kind === "video" ? "a video" : "a photo"} for “${p.title}” (${MEDIA_ASK_HOURS} hours ahead)`);
   if (me().telegramLinked) say({ kind: "bot", postId: p.id, text: `📷 ${text}`, buttons: ok && p.status === "review" ? [APPROVE_TEXT_BUTTON] : [], link: { href: `/app/studio/${p.id}`, label: needAction(need) } });
-  return { ok: true, message: `ContentBee asked for ${need.kind === "video" ? "a video" : "a photo"} for “${p.title}”.` };
+  return { ok: true, message: `${BRAND.name} asked for ${need.kind === "video" ? "a video" : "a photo"} for “${p.title}”.` };
 }
 
 /** The demo's wrong-shape photo: a post's photo becomes a tall 9:16 one, so each platform's photo rule warns. */

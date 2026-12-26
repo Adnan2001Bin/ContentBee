@@ -95,7 +95,7 @@ describe.skipIf(!run)("video engine on the database (A8)", () => {
     // (A8.5) a drawn look chosen by code from the product's own pixels and the business, said on the label
     expect(out.look).toMatchObject({ id: expect.stringMatching(/^[a-z_]+:\d$/), why: expect.any(Array), business: { category: expect.anything() } });
     expect(out.look!.family).not.toBe("photo_scene");
-    expect(out.label).toMatch(/Background drawn by ContentBee/);
+    expect(out.label).toMatch(/Background drawn by TrendBerry/);
     expect(input.look).toMatchObject({ family: out.look!.family });
     expect(out.look!.minContrast!).toBeGreaterThanOrEqual(4.5);
     for (const x of input.scenes.filter((y) => y.text.trim() || y.price)) expect(x.ink).toBeTruthy();

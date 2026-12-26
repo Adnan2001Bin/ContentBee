@@ -6,7 +6,7 @@ import { parseClient, PROTOCOL_VERSION, versionAtLeast, type ClientMsg, type Job
 
 export const WS_ID = "0193f0a0-0000-7000-8000-000000000001";
 export const DEVICE_ID = "0193f0a0-0000-7000-8000-0000000000d1";
-export const GOOD_CODE = "CB-ABCD-2345";
+export const GOOD_CODE = "TB-ABCD-2345";
 
 type Final = Extract<ClientMsg, { t: "result" | "error" }>;
 
@@ -36,7 +36,7 @@ export class FakeServer {
         req.on("end", () => {
           const b = JSON.parse(body || "{}") as { code?: string };
           if (b.code?.toUpperCase().replace(/\s/g, "") !== GOOD_CODE) {
-            res.writeHead(400, { "content-type": "application/json" }).end(JSON.stringify({ error: { code: "invalid", message: "That code is wrong or has expired. Make a new code in ContentBee." } }));
+            res.writeHead(400, { "content-type": "application/json" }).end(JSON.stringify({ error: { code: "invalid", message: "That code is wrong or has expired. Make a new code in TrendBerry." } }));
             return;
           }
           this.pairs++;

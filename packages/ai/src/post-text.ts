@@ -2,6 +2,7 @@
    when the AI can't), and save them as the studio would: through the post state machine, with the member's role checked
    again, an audit row (via "ai") and a live `post.updated`. Used by the `post.generate` job (worker), by the API when the
    AI is off, and by the Autopilot sweep that writes idea posts ahead of time. */
+import { BRAND } from "@contentbee/shared/brand";
 import { TREND_APPROVAL_REASON } from "@contentbee/shared/rules/automation";
 import { auditRepo, membersRepo, notificationsRepo, postsRepo, prefsRepo, withWorkspace, type Db, type ScopedTx } from "@contentbee/db";
 import { mergeNotify } from "@contentbee/shared/rules/notify";
@@ -69,8 +70,8 @@ export async function saveCaptions(s: ScopedTx, postId: string, ai: PostAi, o: {
   if (before) await recheckSchedule(s, postId, before, to);
   // (R0) a pre-write says so: ContentBee wrote it ahead of time, nobody asked
   const ahead = o.ahead ? " ahead of time" : "";
-  const what = ai.fallback ? `Wrote a simple version of “${r.title}”${ahead} (AI unavailable)` : o.ahead ? `ContentBee wrote “${r.title}” ahead of time` : `The AI wrote captions for “${r.title}”`;
-  await auditRepo.append(s, { actorMemberId: o.memberId, actorLabel: "ContentBee", via: o.via, action: "post.written", targetType: "post", targetId: postId, detail: { what } });
+  const what = ai.fallback ? `Wrote a simple version of “${r.title}”${ahead} (AI unavailable)` : o.ahead ? `${BRAND.name} wrote “${r.title}” ahead of time` : `The AI wrote captions for “${r.title}”`;
+  await auditRepo.append(s, { actorMemberId: o.memberId, actorLabel: BRAND.name, via: o.via, action: "post.written", targetType: "post", targetId: postId, detail: { what } });
 }
 
 export type WriteOutcome = {
@@ -285,9 +286,9 @@ export async function handOn(s: ScopedTx, postId: string, review: PostReview, sc
   await postsRepo.update(s, postId, { status: to, changesRequested: false });
   if (d.auto) {
     await postsRepo.addApproval(s, { postId, memberId: null, action: "auto_approve", via: "autopilot", at: now });
-    await auditRepo.append(s, { actorMemberId: null, actorLabel: "ContentBee", via: "autopilot", action: "post.auto_approved", targetType: "post", targetId: postId, detail: { what: `Autopilot approved “${r.title}” (quality ${score})` } });
+    await auditRepo.append(s, { actorMemberId: null, actorLabel: BRAND.name, via: "autopilot", action: "post.auto_approved", targetType: "post", targetId: postId, detail: { what: `Autopilot approved “${r.title}” (quality ${score})` } });
   } else {
-    await auditRepo.append(s, { actorMemberId: null, actorLabel: "ContentBee", via: "autopilot", action: "post.submitted", targetType: "post", targetId: postId, detail: { what: `Autopilot sent “${r.title}” for approval: ${d.reason}` } });
+    await auditRepo.append(s, { actorMemberId: null, actorLabel: BRAND.name, via: "autopilot", action: "post.submitted", targetType: "post", targetId: postId, detail: { what: `Autopilot sent “${r.title}” for approval: ${d.reason}` } });
     await approvalNoticeInApp(s, postId, r.title, d.reason, now);
   }
   return d;
@@ -309,7 +310,7 @@ export async function handOnAhead(s: ScopedTx, postId: string, review: PostRevie
   const trend = (r.plan as { trend?: { title?: string } | null } | null)?.trend ?? null;
   const reason = hard.length ? `Fix first: ${hard[0]}` : person ? `Check first: ${person}` : trend ? TREND_APPROVAL_REASON : "Written ahead of time, ready for you";
   await postsRepo.update(s, postId, { status: to, changesRequested: false });
-  await auditRepo.append(s, { actorMemberId: null, actorLabel: "ContentBee", via: "ai", action: "post.submitted", targetType: "post", targetId: postId, detail: { what: trend ? `ContentBee wrote the trend check's extra post “${r.title}” and sent it for approval` : `ContentBee wrote “${r.title}” ahead of time and sent it for approval` } });
+  await auditRepo.append(s, { actorMemberId: null, actorLabel: BRAND.name, via: "ai", action: "post.submitted", targetType: "post", targetId: postId, detail: { what: trend ? `${BRAND.name} wrote the trend check's extra post “${r.title}” and sent it for approval` : `${BRAND.name} wrote “${r.title}” ahead of time and sent it for approval` } });
   for (const m of await membersRepo.list(s)) {
     if (m.status !== "active" || !can(m.role as Role, "approve")) continue;
     const prefs = await prefsRepo.get(s, m.id);
@@ -346,7 +347,7 @@ export async function autopilotFailedInApp(s: ScopedTx, postId: string, reason: 
     if (!mergeNotify(prefs?.notify as Parameters<typeof mergeNotify>[0]).approval_waiting?.inapp) continue;
     await notificationsRepo.add(s, { kind: "approval_waiting", memberId: m.id, text: `${who} couldn't write “${r.title}”: ${reason}`, link: `/app/studio/${postId}`, at: now });
   }
-  await auditRepo.append(s, { actorMemberId: null, actorLabel: "ContentBee", via: who === "Autopilot" ? "autopilot" : "ai", action: "post.autopilot_failed", targetType: "post", targetId: postId, detail: { what: `${who} couldn't write “${r.title}”: ${reason}` } });
+  await auditRepo.append(s, { actorMemberId: null, actorLabel: BRAND.name, via: who === "Autopilot" ? "autopilot" : "ai", action: "post.autopilot_failed", targetType: "post", targetId: postId, detail: { what: `${who} couldn't write “${r.title}”: ${reason}` } });
   return r.title;
 }
 

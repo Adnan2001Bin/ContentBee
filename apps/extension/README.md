@@ -1,8 +1,8 @@
-# ContentBee browser extension (X1)
+# TrendBerry browser extension (X1)
 
-The ContentBee Publisher extension (Chrome and Brave, Manifest V3) posts the posts a customer approved in ContentBee
+The TrendBerry Publisher extension (Chrome and Brave, Manifest V3) posts the posts a customer approved in TrendBerry
 (or that Autopilot scheduled) to their Facebook Page, Instagram account and LinkedIn Page or profile (LI1, 1.0.25+)
-**from the customer's own logged-in browser**, and reads the numbers of those posts. ContentBee's server sends it jobs over a WebSocket; the
+**from the customer's own logged-in browser**, and reads the numbers of those posts. TrendBerry's server sends it jobs over a WebSocket; the
 protocol is `packages/shared/src/rules/browser-protocol.ts`.
 
 It never reads or sends cookies or passwords, never sends screenshots or whole pages. It sends back only: the post's
@@ -13,14 +13,14 @@ write besides publishing is an approved comment reply (`postReply`, 1.0.24+: Fac
 
 ## For pilot testers: install the extension by hand
 
-1. Download the zip you were sent (`contentbee-extension-<version>.zip`).
-2. Unzip it into a folder you **keep** (for example `Documents\ContentBee extension`). Don't delete or move this
+1. Download the zip you were sent (`trendberry-extension-<version>.zip`).
+2. Unzip it into a folder you **keep** (for example `Documents\TrendBerry extension`). Don't delete or move this
    folder: the browser loads the extension from it.
 3. Open the extensions page: Chrome `chrome://extensions`, Brave `brave://extensions`.
 4. Turn on **Developer mode** (top right).
 5. Click **Load unpacked** and pick the folder from step 2 (the one with `manifest.json` in it).
-6. Pin the extension: click the puzzle-piece icon in the toolbar, then the pin next to "ContentBee Publisher".
-7. In ContentBee open **Settings → Accounts → Connect your browser** and make a code. Click the ContentBee icon in the
+6. Pin the extension: click the puzzle-piece icon in the toolbar, then the pin next to "TrendBerry Publisher".
+7. In TrendBerry open **Settings → Accounts → Connect your browser** and make a code. Click the TrendBerry icon in the
    toolbar, type the code and press **Connect**.
 8. Keep this browser running: posts go out from it at their time. It doesn't need an open window (R0, version 1.0.17
    and later, `background` permission):
@@ -33,11 +33,12 @@ write besides publishing is an approved comment reply (`postReply`, 1.0.24+: Fac
      `shell:startup`, press Enter and put a shortcut to Chrome or Brave in that folder. On a Mac: System Settings →
      General → Login Items → add the browser.
    - A sleeping computer can't post: keep it awake around posting times (Windows Settings → System → Power & battery).
-   About an hour before a post ContentBee tells you (app and Telegram) if no browser that can post it is online.
+   About an hour before a post TrendBerry tells you (app and Telegram) if no browser that can post it is online.
 
-**Updating:** when ContentBee needs a newer extension, the popup says "Please update the ContentBee extension".
+**Updating:** when TrendBerry needs a newer extension, the popup says "Please update the TrendBerry extension".
 Unzip the new zip over the same folder (replace its contents), then press **Reload** (the circular arrow) on the
-extension's card in `chrome://extensions` / `brave://extensions`. Pairing is kept.
+extension's card in `chrome://extensions` / `brave://extensions`. Pairing is kept. Version 1.0.26 only changed the name
+and the icon (TrendBerry Publisher, BR1): the same permissions and the same work, and codes now start with `TB-`.
 
 Production customers will install from the Chrome Web Store (Brave installs from the Chrome Web Store too); the
 store package is built below but not submitted yet.
@@ -59,15 +60,17 @@ EXTENSION_DEV=1 pnpm --filter @contentbee/extension zip      # localhost testers
 
 Outputs (git-ignored):
 - `dist/unpacked/` — the folder to "Load unpacked".
-- `dist/contentbee-extension-<version>.zip` — the same folder zipped, for testers.
-- `dist/contentbee-extension-<version>-store.zip` (production builds) — the Chrome Web Store upload: no `key`, no
+- `dist/trendberry-extension-<version>.zip` — the same folder zipped, for testers.
+- `dist/trendberry-extension-<version>-store.zip` (production builds) — the Chrome Web Store upload: no `key`, no
   source maps.
 
 Options:
-- `EXTENSION_API_ORIGIN` / `--api-origin=` — ContentBee's API origin (no path). The WebSocket URL is derived from it
+- `EXTENSION_API_ORIGIN` / `--api-origin=` — TrendBerry's API origin (no path). The WebSocket URL is derived from it
   (`https` → `wss`; `http` → `ws` only for localhost in dev builds).
 - `EXTENSION_PUBLIC_KEY` — the base64 public key for the manifest's `key`, which gives the unpacked extension a stable
   id across machines. Never put in the store package (the store assigns the id).
+- The name, the pairing code's letters and the colours come from the brand config (`packages/shared/src/brand.ts`): the
+  build fills in the `{{…}}` words of `static/` and the manifest. The icon is `assets/icon.svg` (the simplified mark).
 - The version is `package.json`'s `version`; it shows in the popup ("Version 1.0.0"). Raise it for every release; the
   server's minimum version (`EXTENSION_MIN_VERSION` on the API) makes older ones show "Please update".
 
@@ -98,7 +101,7 @@ out of the repo. Developer-mode testers load the unpacked folder and need no sig
 ## Fixing a selector when a platform changes its page
 
 The drivers stop with `ui_changed` instead of guessing when a page doesn't look as expected (the customer sees the
-error in ContentBee; nothing is posted before the post button).
+error in TrendBerry; nothing is posted before the post button).
 1. Open the page by hand, inspect the element (prefer `role`, `aria-label` and the visible button words).
 2. Change it in `src/drivers/<platform>/selectors.ts` (the only place selectors live) and bump `DRIVER_VERSION` in the
    driver that uses it.
@@ -151,6 +154,6 @@ pnpm --filter @contentbee/extension typecheck
 ```
 
 The driver tests load the built extension in Chromium (headless, Playwright's `chromium` channel), run a fake
-ContentBee server on port 4891, and answer every `www.facebook.com` / `business.facebook.com` / `www.instagram.com` (`test/drivers.spec.ts`)
+TrendBerry server on port 4891, and answer every `www.facebook.com` / `business.facebook.com` / `www.instagram.com` (`test/drivers.spec.ts`)
 and `www.linkedin.com` (`test/linkedin.spec.ts`) request from the local fixture pages in `test/fixtures/` with
 `context.route`; any other outside request is aborted. They never reach the real sites.

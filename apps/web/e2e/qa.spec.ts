@@ -2,7 +2,8 @@ import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
 
 /* F13 QA: every page at 1440 / 768 / 390 — no serious axe problems, nothing wider than the screen,
-   and a screenshot per width in test-results/responsive for the responsive review. */
+   and a screenshot per width in test-results/responsive for the responsive review. (BR1) The dark theme has colours of its
+   own, so every page is checked in it once too. */
 
 const PAGES: [string, string][] = [
   ["landing", "/"],
@@ -38,6 +39,11 @@ async function settle(page: Page) {
   await page.waitForTimeout(400);
 }
 
+async function serious(page: Page) {
+  const res = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa"]).analyze();
+  return res.violations.filter((v) => v.impact === "serious" || v.impact === "critical").map((v) => `${v.id}: ${v.nodes.slice(0, 3).map((n) => n.target.join(" ")).join(", ")}`);
+}
+
 test.describe("every page, every width", () => {
   test.skip(({ isMobile }) => isMobile, "runs the widths itself in the desktop project");
 
@@ -50,11 +56,24 @@ test.describe("every page, every width", () => {
         await settle(page);
         const over = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
         expect(over, `${url} at ${w}px is ${over}px wider than the screen`).toBeLessThanOrEqual(0);
-        const res = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa"]).analyze();
-        const serious = res.violations.filter((v) => v.impact === "serious" || v.impact === "critical").map((v) => `${v.id}: ${v.nodes.slice(0, 3).map((n) => n.target.join(" ")).join(", ")}`);
-        expect(serious, `${url} at ${w}px`).toEqual([]);
+        expect(await serious(page), `${url} at ${w}px`).toEqual([]);
         await page.screenshot({ path: `test-results/responsive/${name}-${w}.png`, fullPage: false });
       }
+    });
+  }
+});
+
+test.describe("every page, in the dark theme", () => {
+  test.skip(({ isMobile }) => isMobile, "the colours are the same at every width");
+
+  for (const [name, url] of PAGES) {
+    test(`${name} (${url})`, async ({ page }) => {
+      await page.emulateMedia({ reducedMotion: "reduce" });
+      await page.addInitScript(() => localStorage.setItem("theme", "dark"));
+      await page.goto(url);
+      await settle(page);
+      await expect(page.locator("html")).toHaveClass(/dark/);
+      expect(await serious(page), `${url} in the dark theme`).toEqual([]);
     });
   }
 });

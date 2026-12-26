@@ -1,10 +1,11 @@
 /* Phone frame + Telegram chat pieces (marketing pages, login, and later the Telegram simulator in F9).
    Styles live in globals.css (.phone, .chat, .bubble, .kb, .sys). */
-import { BatteryFull, ChevronLeft, EllipsisVertical, Signal, Sparkle, Wifi } from "lucide-react";
+import { BatteryFull, ChevronLeft, EllipsisVertical, Signal, Wifi } from "lucide-react";
 import { cn } from "cn";
 import type { ReactNode } from "react";
+import { BRAND } from "@contentbee/shared/brand";
 
-export function Phone({ children, botName = "ContentBee", subtitle, interactive = false, className, screenClassName }: { children: ReactNode; botName?: string; subtitle?: string; /** Something inside can be pressed: a labelled group instead of an image. */ interactive?: boolean; className?: string; screenClassName?: string }) {
+export function Phone({ children, botName = BRAND.name, subtitle, interactive = false, className, screenClassName }: { children: ReactNode; botName?: string; subtitle?: string; /** Something inside can be pressed: a labelled group instead of an image. */ interactive?: boolean; className?: string; screenClassName?: string }) {
   return (
     <div className={cn("phone", className)} role={interactive ? "group" : "img"} aria-label={`Telegram chat with ${botName}`}>
       <div className={cn("screen", screenClassName)}>
@@ -19,9 +20,7 @@ export function Phone({ children, botName = "ContentBee", subtitle, interactive 
         </div>
         <div className="flex shrink-0 items-center gap-2.5 border-b border-line bg-surface px-3 pt-1.5 pb-2.5" aria-hidden>
           <ChevronLeft className="size-[18px]" />
-          <span className="hex-clip grid size-[34px] shrink-0 place-items-center bg-brand text-brand-on">
-            <Sparkle className="size-4" />
-          </span>
+          <BotAvatar />
           <div className="min-w-0 flex-1">
             <div className="text-[13px] font-bold">{botName}</div>
             {subtitle && <div className="truncate type-micro text-muted-foreground">{subtitle}</div>}
@@ -34,6 +33,12 @@ export function Phone({ children, botName = "ContentBee", subtitle, interactive 
       </div>
     </div>
   );
+}
+
+/** The bot's picture in a drawn chat: the app icon in a circle. */
+export function BotAvatar() {
+  // eslint-disable-next-line @next/next/no-img-element -- a small SVG; there is nothing to optimise
+  return <img src={BRAND.logo.app} alt="" width={34} height={34} className="size-[34px] shrink-0 rounded-full" />;
 }
 
 export function Bubble({ from = "bot", time, children, className }: { from?: "bot" | "me"; time?: string; children: ReactNode; className?: string }) {

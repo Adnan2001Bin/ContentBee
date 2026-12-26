@@ -16,6 +16,7 @@ import { QueryState } from "@/components/ui/query-state";
 import { Skeleton } from "@/components/ui/skeleton";
 import { api } from "@/lib/api";
 import { useWorkspace } from "@/lib/api/hooks";
+import { BRAND } from "@contentbee/shared/brand";
 import { formatMoney, formatNumber, formatWhen, wallTimeToInstant } from "@contentbee/shared/rules/format";
 import { workspaceLabel } from "@contentbee/shared/rules/initials";
 import type { WorkspaceRegion } from "@contentbee/shared/markets/types";
@@ -39,7 +40,7 @@ function q<T>(key: unknown[], fn: () => Promise<T>, map: (d: T) => Row[], enable
 const PREVIEWS: Record<string, Preview> = {
   home: {
     title: "Coming up",
-    empty: { title: "Nothing planned yet", body: "Your first week of posts appears here once ContentBee has made a plan." },
+    empty: { title: "Nothing planned yet", body: `Your first week of posts appears here once ${BRAND.name} has made a plan.` },
     rows: (ctx) =>
       q(["posts", { status: ["review", "approved", "scheduled", "publishing", "failed", "reconnect"] }], () =>
         api.posts.list({ status: ["review", "approved", "scheduled", "publishing", "failed", "reconnect"] }), (ps) =>
@@ -47,19 +48,19 @@ const PREVIEWS: Record<string, Preview> = {
   },
   brand: {
     title: "Products",
-    empty: { title: "No products yet", body: "Add your first product so ContentBee knows what to post about." },
+    empty: { title: "No products yet", body: `Add your first product so ${BRAND.name} knows what to post about.` },
     rows: (ctx) =>
       q(["products"], api.products.list, (ps) =>
         ps.map((p) => ({ key: p.id, lead: <Swatch color={p.color} />, title: p.name, meta: `${p.category} · ${p.stock == null ? "stock not set" : `stock ${formatNumber(p.stock, ctx.region.locale)}`}`, trail: formatMoney(p.price, ctx.region) }))),
   },
   research: {
     title: "This week's findings",
-    empty: { title: "No research yet", body: "ContentBee researches your market every week. The first report appears here." },
+    empty: { title: "No research yet", body: `${BRAND.name} researches your market every week. The first report appears here.` },
     rows: () => q(["research"], api.research.get, (r) => r.findings.map((f) => ({ key: f.id, lead: <ResearchLabel kind={f.label} />, title: f.title, meta: f.source }))),
   },
   calendar: {
     title: "All posts",
-    empty: { title: "Your calendar is empty", body: "Ask ContentBee for a plan and the posts fill in here." },
+    empty: { title: "Your calendar is empty", body: `Ask ${BRAND.name} for a plan and the posts fill in here.` },
     rows: (ctx) =>
       q(["posts", {}], () => api.posts.list(), (ps) =>
         ps.map((p) => ({ key: p.id, lead: <PlatformStackInline ids={p.platforms} />, title: p.title, meta: when(ctx, p.scheduledAt), trail: <StatusBadge status={p.status} changesRequested={p.changesRequested} /> }))),
@@ -82,7 +83,7 @@ const PREVIEWS: Record<string, Preview> = {
   },
   studio: {
     title: "Post",
-    empty: { title: "Start a new post", body: "Pick a product or an idea and ContentBee writes the first version." },
+    empty: { title: "Start a new post", body: `Pick a product or an idea and ${BRAND.name} writes the first version.` },
     rows: (ctx) =>
       q(["post", ctx.id], () => api.posts.get(ctx.id ?? ""), (p) => [
           { key: "p", lead: <PlatformStackInline ids={p.platforms} />, title: p.title, meta: when(ctx, p.scheduledAt), trail: <StatusBadge status={p.status} /> },
@@ -91,7 +92,7 @@ const PREVIEWS: Record<string, Preview> = {
   },
   video: {
     title: "Scenes",
-    empty: { title: "No scenes yet", body: "Pick a template and ContentBee drafts the scenes." },
+    empty: { title: "No scenes yet", body: `Pick a template and ${BRAND.name} drafts the scenes.` },
     rows: () => q(["video"], () => api.video.get(), (v) => v.scenes.map((s, i) => ({ key: String(i), title: s.text, meta: `${s.from}–${s.to}s` }))),
   },
   approvals: {
@@ -171,7 +172,7 @@ export function RoutePlaceholder({ preview, title }: { preview: PreviewKey; titl
 
   return (
     <>
-      <PageHeader title={title ?? nav?.label ?? "ContentBee"} sub={ws.data && preview === "home" ? `Welcome back to ${workspaceLabel(ws.data.name, { fallback: "your workspace" })}.` : undefined} />
+      <PageHeader title={title ?? nav?.label ?? BRAND.name} sub={ws.data && preview === "home" ? `Welcome back to ${workspaceLabel(ws.data.name, { fallback: "your workspace" })}.` : undefined} />
       <Alert tone="brand" icon={<Hammer />} className="mb-6">
         This page is a placeholder. The full page is built in roadmap chunk <b>{nav?.chunk ?? "later"}</b>. The data below comes from the mock API, so the scenario panel&apos;s
         loading, empty and error states already work here.

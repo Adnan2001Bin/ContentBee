@@ -8,6 +8,7 @@ import { randomInt } from "node:crypto";
 import type { BrowserRouteConfig } from "@contentbee/config";
 import { billingRepo, accountsRepo, browserRepo, withSystem, withWorkspace, workspacesRepo, type ScopedTx } from "@contentbee/db";
 import { flush, here as engineHere, outbox, releaseOnHold, sha256, toSocialAccount, wakeBrowserWaiting, type Engine } from "@contentbee/engine";
+import { BRAND } from "@contentbee/shared/brand";
 import type { BrowserStatus } from "@contentbee/shared/contract";
 import { registry } from "@contentbee/shared/platforms/registry";
 import type { PlatformId } from "@contentbee/shared/platforms/types";
@@ -114,7 +115,7 @@ export async function setRoute(d: ServiceDeps, ctx: WorkspaceCtx, input: { route
     first = !!input.understood && !w.browserAckAt;
     await workspacesRepo.update(s, { publishRoute: input.route, ...(first ? { browserAckAt: now, browserAckBy: ctx.member.id } : {}) });
     if (first) await audit(s, ctx, "browser.ack", "Accepted the risks of posting from the browser");
-    await audit(s, ctx, "browser.route", `Publishing route: ${input.route === null ? `ContentBee's default (${cfg(d).defaultRoute})` : input.route === "browser" ? "your browser (ContentBee extension)" : "official connection"}`);
+    await audit(s, ctx, "browser.route", `Publishing route: ${input.route === null ? `${BRAND.name}'s default (${cfg(d).defaultRoute})` : input.route === "browser" ? `your browser (${BRAND.name} extension)` : "official connection"}`);
     return statusIn(d, s);
   });
   // (LI1) a browser paired before this notice (for a platform with its own one) looks at the other platforms now
@@ -204,7 +205,7 @@ export async function scan(d: ServiceDeps, ctx: WorkspaceCtx, gateway: BrowserGa
   const rights = await rightsOf(d, ctx);
   if (only ? !noticeAccepted(only, rights) : !browserPlatforms().some((p) => mayLookAt(p, rights))) throw noticeFirst(only);
   const ids = gateway ? gateway.connectedIn(ctx.workspaceId) : [];
-  if (!ids.length) throw new HttpError("invalid", "No browser with the ContentBee extension is online. Open Chrome or Brave with the extension, then try again.");
+  if (!ids.length) throw new HttpError("invalid", `No browser with the ${BRAND.name} extension is online. Open Chrome or Brave with the extension, then try again.`);
   const able = only ? ids.filter((id) => extensionKnows(only, gateway!.versionOf(id))) : ids;
   if (only && !able.length) throw new HttpError("invalid", fill(browserTexts().connect.updateBody, { platform: pname(only), min: PLATFORM_MIN_VERSION[only as BrowserPlatform] ?? "" }), { extension: "update" });
   let started = 0;

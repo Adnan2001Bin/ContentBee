@@ -4,6 +4,7 @@
    plain text only. What comes back is plain text for the model (scripts, styles and tags removed). */
 import { lookup } from "node:dns/promises";
 import { isIP } from "node:net";
+import { BRAND } from "@contentbee/shared/brand";
 
 /** `published` (A4 fix): the page's own published date (YYYY-MM-DD) from its metadata, JSON-LD or <time>, when given. */
 export type Page = { url: string; title: string; description: string; text: string; published?: string | null };
@@ -78,7 +79,7 @@ export function safePageFetcher(deps: FetchDeps = {}): PageFetcher {
       await checkHost(u, resolve);
       let res: Response;
       try {
-        res = await doFetch(u, { redirect: "manual", signal, headers: { accept: "text/html,text/plain;q=0.9", "user-agent": "ContentBee page reader" } });
+        res = await doFetch(u, { redirect: "manual", signal, headers: { accept: "text/html,text/plain;q=0.9", "user-agent": `${BRAND.name} page reader` } });
       } catch {
         throw new PageError("We couldn't open that website. Check the address and try again.");
       }

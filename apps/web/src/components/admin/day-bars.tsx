@@ -77,7 +77,7 @@ export function DayBars({ data, label, head, value, tip, step = countStep, axis 
           role="img"
           aria-label={`${label}. Use the arrow keys to read each day.`}
           tabIndex={0}
-          className="block overflow-visible outline-none focus-visible:rounded-md focus-visible:shadow-glow"
+          className="block overflow-visible outline-none focus-visible:rounded-md focus-visible:shadow-focus"
           onPointerLeave={() => setHover(null)}
           onKeyDown={(e) => {
             if (e.key === "ArrowRight" || e.key === "ArrowLeft") {
@@ -103,7 +103,7 @@ export function DayBars({ data, label, head, value, tip, step = countStep, axis 
               <g key={d.day} onPointerEnter={() => setHover(i)}>
                 {/* the hit target is the whole column, bigger than the bar */}
                 <rect x={pad.l + i * slot} y={pad.t} width={slot} height={ih} fill="transparent" />
-                {d.n > 0 && <path d={barPath(x, y(d.n), bw, h)} fill={hover === i ? "var(--brand-600)" : "var(--chart-1)"} />}
+                {d.n > 0 && <path d={barPath(x, y(d.n), bw, h)} fill={hover === i ? "var(--brand-strong)" : "var(--chart-1)"} />}
               </g>
             );
           })}

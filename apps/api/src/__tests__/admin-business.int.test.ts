@@ -84,7 +84,7 @@ describe.skipIf(!run)("admin dashboard, part 2 (AD2)", () => {
   const customerBilling = async (a: Agent) => BillingViewSchema.parse((await a.get("/v1/billing")).json());
   const publicPlans = async () => PlansOutSchema.parse((await new Agent(h.app).get("/v1/public/plans")).json());
   const publicSettings = async () => PublicSettingsSchema.parse((await new Agent(h.app).get("/v1/public/settings")).json());
-  const activity = async (ws: string) => (await withWorkspace(h.db.db, ws, (s) => s.tx.select().from(schema.auditEvents).where(eq(schema.auditEvents.workspaceId, ws)))).filter((r) => r.actorLabel === "ContentBee support");
+  const activity = async (ws: string) => (await withWorkspace(h.db.db, ws, (s) => s.tx.select().from(schema.auditEvents).where(eq(schema.auditEvents.workspaceId, ws)))).filter((r) => r.actorLabel === "TrendBerry support");
   const notices = async (ws: string) => (await withWorkspace(h.db.db, ws, (s) => s.tx.select().from(schema.notifications).where(eq(schema.notifications.workspaceId, ws)))).filter((n) => n.kind === "billing").map((n) => n.text);
 
   /* ---------- who may do what ---------- */
@@ -219,7 +219,7 @@ describe.skipIf(!run)("admin dashboard, part 2 (AD2)", () => {
     expect(resume).toHaveBeenCalledTimes(1);
     expect(detail(on.body).cancelAt).toBeNull();
     expect((await auditFor(boss.agent, a.ownWorkspace)).map((r) => r.action)).toEqual(["billing.plan_resumed", "billing.plan_canceled"]);
-    expect((await notices(a.ownWorkspace)).join(" ")).toMatch(/ContentBee support/);
+    expect((await notices(a.ownWorkspace)).join(" ")).toMatch(/TrendBerry support/);
   });
 
   it("refund: a part, then the rest, never more; shown to the customer; a provider's no leaves its own row", async () => {

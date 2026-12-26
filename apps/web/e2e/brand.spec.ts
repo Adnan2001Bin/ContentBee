@@ -17,7 +17,7 @@ const tab = (page: Page, name: string) => page.getByRole("tab", { name: new RegE
 test.describe("business brain", () => {
   test("the profile saves as you type", async ({ page }) => {
     await page.goto("/app/brand");
-    await expect(page.getByRole("heading", { level: 1, name: "Everything ContentBee knows about Fashion Store" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: "Everything TrendBerry knows about Fashion Store" })).toBeVisible();
     await page.getByLabel("City").fill("Round Rock");
     await expect(page.getByText("Saved just now")).toBeVisible();
     await page.getByLabel("Business name").fill("");

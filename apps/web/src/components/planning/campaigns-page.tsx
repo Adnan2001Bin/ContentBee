@@ -30,8 +30,8 @@ export const CAMPAIGN_STATUS: Record<CampaignStatus, { label: string; tone: "ok"
 /** The idea cards are the first types of what the business sells (BT1). */
 const IDEA_COUNT = 4;
 const IDEA_COLOR: Partial<Record<CampaignType, string>> = {
-  Sale: "text-danger", "New arrivals": "text-ai", Holiday: "text-teal", Giveaway: "text-brand-600",
-  Launch: "text-brand-600", "New feature": "text-ai", "Free trial": "text-teal", Discount: "text-danger",
+  Sale: "text-danger", "New arrivals": "text-ai", Holiday: "text-teal", Giveaway: "text-spark-ink",
+  Launch: "text-brand-strong", "New feature": "text-ai", "Free trial": "text-teal", Discount: "text-danger",
 };
 
 export function CampaignsPage() {
@@ -86,7 +86,7 @@ export function CampaignsPage() {
         </div>
       ) : !list.length ? (
         <section className="flex flex-col items-center gap-2 rounded-xl border border-line bg-surface px-6 py-12 text-center shadow-sm">
-          <svg className="mb-2 h-20 w-24" viewBox="0 0 96 80" aria-hidden><path d="M48 8l20 11.5v23L48 54 28 42.5v-23z" fill="var(--brand-tint-2)" stroke="var(--brand)" strokeWidth="2" /><path d="M38 34 l14 -7 v16 l-14 -7z M38 30 h-3 v8 h3" fill="var(--surface)" stroke="var(--ink-2)" strokeWidth="1.8" strokeLinejoin="round" /><path d="M24 50l10 6v12l-10 6-10-6V56z" fill="var(--sunken)" stroke="var(--line-strong)" strokeWidth="2" /><path d="M72 50l10 6v12l-10 6-10-6V56z" fill="var(--sunken)" stroke="var(--line-strong)" strokeWidth="2" /></svg>
+          <svg className="mb-2 h-20 w-24" viewBox="0 0 96 80" aria-hidden><circle cx="48" cy="31" r="23" fill="var(--brand-tint-2)" stroke="var(--brand)" strokeWidth="2" /><path d="M38 34 l14 -7 v16 l-14 -7z M38 30 h-3 v8 h3" fill="var(--surface)" stroke="var(--ink-2)" strokeWidth="1.8" strokeLinejoin="round" /><circle cx="22" cy="63" r="11" fill="var(--sunken)" stroke="var(--line-strong)" strokeWidth="2" /><circle cx="74" cy="63" r="11" fill="var(--sunken)" stroke="var(--line-strong)" strokeWidth="2" /></svg>
           <h2 className="type-section-title">No campaigns yet</h2>
           <p className="text-sm text-muted-foreground">Pick an idea below. You approve every post.</p>
           <GuardedButton className="mt-2" onClick={() => newCampaign({})} disabled={!campaignsGate}><Plus aria-hidden />New campaign</GuardedButton>

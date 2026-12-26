@@ -3,13 +3,13 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>ContentBee — Architecture: how the platform works</title>
+<title>TrendBerry — Architecture: how the platform works</title>
 <!--CB:HEAD-->
 </head>
 <body data-page="architecture">
 <div class="with-toc">
 <nav class="toc" aria-label="Sections">
-  <a href="#s-what"><span class="n">01</span>What ContentBee does</a>
+  <a href="#s-what"><span class="n">01</span>What TrendBerry does</a>
   <a href="#s-problems"><span class="n">02</span>Problems it solves</a>
   <a href="#s-users"><span class="n">03</span>Who uses it</a>
   <a href="#s-loop"><span class="n">04</span>The core loop</a>
@@ -33,15 +33,15 @@
 <main>
 
 <div class="hero">
-  <span class="eyebrow">🐝 Architecture · how it works</span>
-  <h1>ContentBee: an AI social media marketing assistant</h1>
-  <p class="lead">ContentBee researches a business, decides what it should post, writes the text around the owner's own product photos and videos, sends them to the owner on Telegram for approval (or publishes on Autopilot), posts them to every connected social account, and learns from the results. In short: <b>research first, create second, publish third.</b></p>
+  <span class="eyebrow">🧭 Architecture · how it works</span>
+  <h1>TrendBerry: your AI social media assistant</h1>
+  <p class="lead">TrendBerry researches a business, decides what it should post, writes the text around the owner's own product photos and videos, sends them to the owner on Telegram for approval (or publishes on Autopilot), posts them to every connected social account, and learns from the results. In short: <b>research first, create second, publish third.</b></p>
 </div>
 
 <!-- 01 -->
 <section class="sec" id="s-what">
-  <div class="sec-head"><span class="num">01</span><h2>What ContentBee does</h2></div>
-  <p class="sec-sub">A scheduler only posts what you give it. ContentBee does the whole marketing job: it works out what to post, makes it, and posts it.</p>
+  <div class="sec-head"><span class="num">01</span><h2>What TrendBerry does</h2></div>
+  <p class="sec-sub">A scheduler only posts what you give it. TrendBerry does the whole marketing job: it works out what to post, makes it, and posts it.</p>
   <div class="grid g2">
     <div class="card">
       <h3><span class="ic">😩</span>Today: the owner does everything by hand</h3>
@@ -57,7 +57,7 @@
       </ol>
     </div>
     <div class="card">
-      <h3><span class="ic">🐝</span>With ContentBee</h3>
+      <h3><span class="ic">✨</span>With TrendBerry</h3>
       <ol>
         <li><b>Research agent</b> studies the industry, competitors, audience and trends</li>
         <li><b>Strategy</b> turns findings into a weekly content plan</li>
@@ -77,13 +77,13 @@
   <div class="sec-head"><span class="num">02</span><h2>Problems it solves</h2></div>
   <p class="sec-sub">Each problem maps to the part of the system that solves it.</p>
   <table class="t">
-    <thead><tr><th>User problem</th><th>How ContentBee solves it</th><th>System part</th></tr></thead>
+    <thead><tr><th>User problem</th><th>How TrendBerry solves it</th><th>System part</th></tr></thead>
     <tbody>
       <tr><td>Don't know what to post</td><td>Research agent recommends topics relevant to this business, and why</td><td><span class="tag ai">Research agent</span></td></tr>
       <tr><td>Content becomes repetitive</td><td>A research-driven weekly plan rotates content pillars, products and formats</td><td><span class="tag ai">Strategy & calendar</span></td></tr>
       <tr><td>No copywriter</td><td>AI captions, product descriptions, hashtags and CTAs in the brand's tone</td><td><span class="tag ai">Text engine</span></td></tr>
-      <tr><td>Doesn't know each platform's photo rules</td><td>Real product photos posted exactly as uploaded; ContentBee says plainly when a photo doesn't fit a platform and asks for a photo when a planned post has none</td><td><span class="tag ai">Own photos</span></td></tr>
-      <tr><td>Doesn't know each platform's video rules</td><td>Upload your own product video once: ContentBee checks it for every platform, writes the caption and posts it as a Reel or video</td><td><span class="tag ai">Own videos</span></td></tr>
+      <tr><td>Doesn't know each platform's photo rules</td><td>Real product photos posted exactly as uploaded; TrendBerry says plainly when a photo doesn't fit a platform and asks for a photo when a planned post has none</td><td><span class="tag ai">Own photos</span></td></tr>
+      <tr><td>Doesn't know each platform's video rules</td><td>Upload your own product video once: TrendBerry checks it for every platform, writes the caption and posts it as a Reel or video</td><td><span class="tag ai">Own videos</span></td></tr>
       <tr><td>Posting takes too much time</td><td>Automatic scheduling and publishing at the best time</td><td><span class="tag core">Publishing engine</span></td></tr>
       <tr><td>Managing many accounts is hard</td><td>One content item becomes the right version for every platform</td><td><span class="tag core">Platform adapters</span></td></tr>
       <tr><td>Don't want AI posting without permission</td><td>Approval Mode: every post is approved on Telegram first</td><td><span class="tag client">Approval + Telegram</span></td></tr>
@@ -117,10 +117,10 @@
 <!-- 04 -->
 <section class="sec" id="s-loop">
   <div class="sec-head"><span class="num">04</span><h2>The core loop</h2></div>
-  <p class="sec-sub">Everything ContentBee does runs in one loop. The business brain in the middle holds what the platform knows about the business, and every step reads from it and writes back to it.</p>
+  <p class="sec-sub">Everything TrendBerry does runs in one loop. The business brain in the middle holds what the platform knows about the business, and every step reads from it and writes back to it.</p>
   <div class="diagram">
   <svg viewBox="0 0 900 420" role="img" aria-label="Core loop: research, strategy, create, quality check, approve or autopilot, publish, learn">
-    <defs><marker id="ah-h" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="var(--honey)"/></marker></defs>
+    <defs><marker id="ah-h" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="var(--brand)"/></marker></defs>
     <ellipse cx="450" cy="210" rx="330" ry="160" fill="none" stroke="var(--line)" stroke-width="1" stroke-dasharray="3 6"/>
     <path class="ln-h" marker-end="url(#ah-h)" d="M546.5,57 A330 160 0 0 1 636.5,78"/>
     <path class="ln-h" marker-end="url(#ah-h)" d="M756.9,151.2 A330 160 0 0 1 779.1,198.4"/>
@@ -161,7 +161,7 @@
   <svg viewBox="0 0 1100 790" role="img" aria-label="System architecture layers">
     <defs>
       <marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="var(--muted)"/></marker>
-      <marker id="ah2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="var(--honey)"/></marker>
+      <marker id="ah2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="var(--brand)"/></marker>
     </defs>
     <!-- zone 1 -->
     <rect class="zone" x="20" y="16" width="1060" height="100" rx="12"/><text x="34" y="36" class="zone-l">USERS & CHANNELS</text>
@@ -219,7 +219,7 @@
     <rect class="n-ext" x="574" y="704" width="240" height="64" rx="10"/><text x="694" y="726" text-anchor="middle" class="t-b">Social platform APIs</text><text x="694" y="743" text-anchor="middle" class="t-sm">Facebook · Instagram · TikTok · YouTube</text><text x="694" y="758" text-anchor="middle" class="t-sm">LinkedIn · Pinterest · Threads · X</text>
     <rect class="n-ext" x="826" y="704" width="240" height="64" rx="10"/><text x="946" y="730" text-anchor="middle" class="t-b">Telegram Bot API · payments</text><text x="946" y="748" text-anchor="middle" class="t-sm">messages & buttons · billing</text>
   </svg>
-  <div class="legend"><span><i style="background:var(--c-client)"></i>User-facing</span><span><i style="background:var(--c-core)"></i>Core engine</span><span><i style="background:var(--c-ai)"></i>AI agents</span><span><i style="background:var(--c-data)"></i>Data</span><span><i style="background:var(--c-ext)"></i>External</span><span><i style="background:var(--honey)"></i>Main content flow</span></div>
+  <div class="legend"><span><i style="background:var(--c-client)"></i>User-facing</span><span><i style="background:var(--c-core)"></i>Core engine</span><span><i style="background:var(--c-ai)"></i>AI agents</span><span><i style="background:var(--c-data)"></i>Data</span><span><i style="background:var(--c-ext)"></i>External</span><span><i style="background:var(--brand)"></i>Main content flow</span></div>
   </div>
   <div class="grid g3">
     <div class="card"><h3>One content system, many outputs</h3><p>No service is built per social network. Content is created once, then platform adapters reshape it for each network at the very end.</p></div>
@@ -252,7 +252,7 @@
 <!-- 07 -->
 <section class="sec" id="s-research">
   <div class="sec-head"><span class="num">07</span><h2>Research agent</h2></div>
-  <p class="sec-sub">The research agent is what separates ContentBee from a scheduler. Before anything is created, it learns what this specific business should talk about.</p>
+  <p class="sec-sub">The research agent is what separates TrendBerry from a scheduler. Before anything is created, it learns what this specific business should talk about.</p>
   <table class="t">
     <thead><tr><th>Research area</th><th>What it discovers</th><th>Where the data comes from</th></tr></thead>
     <tbody>
@@ -274,7 +274,7 @@
     </div>
   </div>
   <div class="grid g3">
-    <div class="card"><h3><span class="tag ok">VERIFIED</span></h3><p>Backed by real data: the account's own analytics, the market's holiday calendar, or a figure a public page states first-hand, with the quoted words found on the live page that ContentBee opened itself. The source and what was checked are shown.</p></div>
+    <div class="card"><h3><span class="tag ok">VERIFIED</span></h3><p>Backed by real data: the account's own analytics, the market's holiday calendar, or a figure a public page states first-hand, with the quoted words found on the live page that TrendBerry opened itself. The source and what was checked are shown.</p></div>
     <div class="card"><h3><span class="tag warn">ESTIMATED</span></h3><p>Inferred from partial data, e.g. “competitors post reels 3× a week”. Shown with its basis.</p></div>
     <div class="card"><h3><span class="tag ai">AI SUGGESTION</span></h3><p>The AI's own creative idea, shown with no source. Never presented as research. A finding whose quoted words weren't on the cited page is shown as one (or dropped when it states a figure).</p></div>
   </div>
@@ -323,7 +323,7 @@
     </div>
     <div class="card"><h3>Campaigns</h3><p>A campaign (e.g. “Summer Collection”, “Mother’s Day Gift Edit”) is a group of slots with a theme, date range, products and goal. When a campaign is created, the strategy agent:</p><ul><li>uses this week's research and the business's own results</li><li>plans a sequence: teaser → launch → showcase → reminder → last chance, lined up with the campaign's dates (launch on the first day, last chance on the last)</li><li>spreads it across platforms and formats</li><li>keeps normal pillars running in the background</li></ul></div>
     <div class="card"><h3>The AI suggests, code decides</h3><p>Code checks every plan before it is saved: days with room and best times, posting limits, the posting pause, products in stock and in season, formats each platform takes, and no offer, discount or giveaway unless the owner set one. Campaign posts count the posts already on the calendar (at most two a day, never two at one hour on one platform). Each slot keeps a short “why” that cites only real evidence and says only what that evidence measured. Until a business has its own results, times come from a starting guess for its kind of business and its region's weekend, and the “why” says so. The first week at the end of onboarding is planned the same way. When the AI is off, over budget or failing, a simple rule-based plan takes its place and says so.</p></div>
-    <div class="card"><h3>Next week plans itself</h3><p>On the region's first day of the week, after the weekly research, ContentBee plans <b>next week</b> by itself, with the same planner as the "Generate next week" button (a click and the automatic run never make two plans for one week). It skips, and logs why, when the workspace turned "Plan next week automatically" off, posting is paused for that week, no platform is connected, the plan has no posts left, or the week already has a plan or enough posts. The posts are ideas marked "Planned by ContentBee": they pass the quality checks and each platform's Approval or Autopilot setting like any other, and the approvers get a Telegram summary ("Next week is planned: 5 posts (3 Facebook, 4 Instagram) · tap to review") that opens that week on the calendar.</p></div>
+    <div class="card"><h3>Next week plans itself</h3><p>On the region's first day of the week, after the weekly research, TrendBerry plans <b>next week</b> by itself, with the same planner as the "Generate next week" button (a click and the automatic run never make two plans for one week). It skips, and logs why, when the workspace turned "Plan next week automatically" off, posting is paused for that week, no platform is connected, the plan has no posts left, or the week already has a plan or enough posts. The posts are ideas marked "Planned by TrendBerry": they pass the quality checks and each platform's Approval or Autopilot setting like any other, and the approvers get a Telegram summary ("Next week is planned: 5 posts (3 Facebook, 4 Instagram) · tap to review") that opens that week on the calendar.</p></div>
   </div>
 </section>
 
@@ -349,7 +349,7 @@
   </div>
 
   <h3 style="margin-top:28px">B · The owner's own photos</h3>
-  <p>ContentBee does not make or change images. Posts use the owner's real product photos, exactly as uploaded: never cropped, resized for looks or written on.</p>
+  <p>TrendBerry does not make or change images. Posts use the owner's real product photos, exactly as uploaded: never cropped, resized for looks or written on.</p>
   <div class="diagram">
     <div class="flow">
       <div class="st"><span class="k">1</span><b>Upload</b><span>a JPG, PNG or WebP into the product library or straight into a post; the server scans it, checks that it opens, removes its hidden details (location, camera, author) without touching the picture, and makes a small preview for the app</span></div>
@@ -362,7 +362,7 @@
   <p><b>The image engine is switched off.</b> An earlier image engine (cut-outs, built sets, designed images with the product's name and price) exists in the code but is off by a server setting; with it off no page, route, Telegram button, Autopilot or planner path makes or changes an image, and no image service is called.</p>
 
   <h3 style="margin-top:28px">C · The owner's own videos</h3>
-  <p>ContentBee does not make videos. The owner films their product and uploads the video; ContentBee does everything around it, so a video post costs about as much as a text post.</p>
+  <p>TrendBerry does not make videos. The owner films their product and uploads the video; TrendBerry does everything around it, so a video post costs about as much as a text post.</p>
   <div class="diagram">
     <div class="flow">
       <div class="st"><span class="k">1</span><b>Upload</b><span>an MP4, MOV or WebM (up to 500 MB) straight to media storage, from the post editor or the library</span></div>
@@ -446,7 +446,7 @@
     <div class="card"><h3><span class="tag client">APPROVAL MODE</span> user controlled</h3><ol><li>AI researches and generates content; planned ideas are written automatically about 48 hours before their time</li><li>The finished post is sent to Telegram (and the dashboard inbox)</li><li>User reviews the text, image or video</li><li>User approves, edits or rejects</li><li>Approved content enters the publishing queue</li><li>The system publishes and reports the result</li></ol></div>
     <div class="card"><h3><span class="tag ok">AUTOPILOT MODE</span> automated</h3><ol><li>AI researches content opportunities</li><li>AI writes the text for the owner's own photos and videos (a post missing its photo asks for it first)</li><li>The quality gate checks content and publishing rules</li><li>Eligible content enters the publishing queue</li><li>The scheduler publishes at the selected time</li><li>Telegram sends the user a publishing report</li></ol></div>
   </div>
-  <div class="callout info"><b>Per platform, not global.</b> Mode and Autopilot rules are stored per workspace and per platform. A platform that requires its own preview-and-consent step before posting (such as TikTok) always shows that step inside ContentBee, whatever the mode. The user can pause all automation at any time from the dashboard or Telegram.</div>
+  <div class="callout info"><b>Per platform, not global.</b> Mode and Autopilot rules are stored per workspace and per platform. A platform that requires its own preview-and-consent step before posting (such as TikTok) always shows that step inside TrendBerry, whatever the mode. The user can pause all automation at any time from the dashboard or Telegram.</div>
   <div class="callout"><b>What was approved is what goes out.</b> When someone changes a post that is already approved or scheduled (adds a platform, puts a video or other photos on it, changes its words), the same Autopilot rules check the changed post on every platform. If one of them needs a person (for example, the new platform is on Approval), the post leaves the schedule until it is sent and approved again. Moving it to another time keeps it scheduled.</div>
 </section>
 
@@ -458,7 +458,7 @@
   <svg viewBox="0 0 1060 590" role="img" aria-label="Telegram approval sequence">
     <defs>
       <marker id="sq" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="var(--muted)"/></marker>
-      <marker id="sqh" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="var(--honey)"/></marker>
+      <marker id="sqh" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="var(--brand)"/></marker>
     </defs>
     <!-- actors -->
     <rect class="n-client" x="40" y="16" width="150" height="44" rx="10"/><text x="115" y="43" text-anchor="middle" class="t-b">Owner (Telegram)</text>
@@ -505,17 +505,17 @@
 <!-- 13 connect -->
 <section class="sec" id="s-connect">
   <div class="sec-head"><span class="num">13</span><h2>Connecting social accounts</h2></div>
-  <p class="sec-sub">Before ContentBee can post anything, the owner connects each social account once. ContentBee never asks for or stores social media passwords. The owner logs in on the platform's own page and gives ContentBee permission to post. This is the official OAuth method every platform uses.</p>
+  <p class="sec-sub">Before TrendBerry can post anything, the owner connects each social account once. TrendBerry never asks for or stores social media passwords. The owner logs in on the platform's own page and gives TrendBerry permission to post. This is the official OAuth method every platform uses.</p>
 
   <h3>The connection flow, step by step</h3>
   <div class="diagram">
-  <svg viewBox="0 0 1060 620" role="img" aria-label="OAuth connection sequence between user, dashboard, ContentBee account connector and the social platform">
+  <svg viewBox="0 0 1060 620" role="img" aria-label="OAuth connection sequence between user, dashboard, TrendBerry account connector and the social platform">
     <defs>
       <marker id="cn" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="var(--muted)"/></marker>
-      <marker id="cnh" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="var(--honey)"/></marker>
+      <marker id="cnh" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="var(--brand)"/></marker>
     </defs>
     <rect class="n-client" x="45" y="16" width="150" height="44" rx="10"/><text x="120" y="43" text-anchor="middle" class="t-b">Business owner</text>
-    <rect class="n-client" x="295" y="16" width="170" height="44" rx="10"/><text x="380" y="43" text-anchor="middle" class="t-b">ContentBee dashboard</text>
+    <rect class="n-client" x="295" y="16" width="170" height="44" rx="10"/><text x="380" y="43" text-anchor="middle" class="t-b">TrendBerry dashboard</text>
     <rect class="n-warn" x="565" y="16" width="150" height="44" rx="10"/><text x="640" y="43" text-anchor="middle" class="t-b">Account connector</text>
     <rect class="n-ext" x="845" y="16" width="150" height="44" rx="10"/><text x="920" y="38" text-anchor="middle" class="t-b">Social platform</text><text x="920" y="53" text-anchor="middle" class="t-sm">login & permission page</text>
     <line class="ln-d" x1="120" y1="60" x2="120" y2="605"/><line class="ln-d" x1="380" y1="60" x2="380" y2="605"/><line class="ln-d" x1="640" y1="60" x2="640" y2="605"/><line class="ln-d" x1="920" y1="60" x2="920" y2="605"/>
@@ -546,11 +546,11 @@
       <tr><td><b>Facebook</b></td><td>Facebook (Meta) login</td><td>A Facebook Page</td><td>Admin role on the Page</td></tr>
       <tr><td><b>Instagram</b></td><td>Facebook or Instagram login</td><td>Instagram professional account</td><td>Business or Creator account (personal accounts can't be posted to by apps)</td></tr>
       <tr><td><b>Threads</b></td><td>Threads / Instagram login</td><td>Threads profile</td><td>Threads profile linked to Instagram</td></tr>
-      <tr><td><b>TikTok</b></td><td>TikTok login</td><td>TikTok account</td><td>Any account; public posting needs ContentBee's app to pass TikTok's audit</td></tr>
+      <tr><td><b>TikTok</b></td><td>TikTok login</td><td>TikTok account</td><td>Any account; public posting needs TrendBerry's app to pass TikTok's audit</td></tr>
       <tr><td><b>YouTube</b></td><td>Google login</td><td>A YouTube channel</td><td>Channel owner or manager</td></tr>
-      <tr><td><b>LinkedIn</b></td><td>Nothing: the ContentBee extension uses the browser where the owner is already logged in, after LinkedIn's own risk notice</td><td>A Company Page or the personal profile</td><td>Admin role for a Company Page</td></tr>
+      <tr><td><b>LinkedIn</b></td><td>Nothing: the TrendBerry extension uses the browser where the owner is already logged in, after LinkedIn's own risk notice</td><td>A Company Page or the personal profile</td><td>Admin role for a Company Page</td></tr>
       <tr><td><b>Pinterest</b></td><td>Pinterest login</td><td>Pinterest account + a chosen board</td><td>Business account recommended</td></tr>
-      <tr><td><b>X</b></td><td>X login</td><td>X account</td><td>ContentBee must hold a paid X API plan</td></tr>
+      <tr><td><b>X</b></td><td>X login</td><td>X account</td><td>TrendBerry must hold a paid X API plan</td></tr>
     </tbody>
   </table>
 
@@ -566,7 +566,7 @@
     </div>
   </div>
   <div class="grid g3">
-    <div class="card"><h4>Why a connection breaks</h4><ul><li>Owner changed their password</li><li>Owner removed ContentBee's access in platform settings</li><li>Owner lost admin role on the Page</li><li>Token not used or refreshed for a long time</li><li>Platform security check</li></ul></div>
+    <div class="card"><h4>Why a connection breaks</h4><ul><li>Owner changed their password</li><li>Owner removed TrendBerry's access in platform settings</li><li>Owner lost admin role on the Page</li><li>Token not used or refreshed for a long time</li><li>Platform security check</li></ul></div>
     <div class="card"><h4>What is stored</h4><ul><li>Access & refresh tokens, encrypted</li><li>Account ID, name and picture</li><li>Permissions granted</li><li>Capabilities (which formats can be posted)</li><li>Status: connected / expiring / needs reconnect</li></ul></div>
     <div class="card"><h4>What is never stored</h4><ul><li>Social media passwords</li><li>Private messages</li><li>Data from accounts the owner didn't pick</li></ul></div>
   </div>
@@ -580,7 +580,7 @@
   <svg viewBox="0 0 1100 400" role="img" aria-label="Publishing engine: content item to adapters to queue to platform APIs">
     <defs>
       <marker id="pb" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="var(--muted)"/></marker>
-      <marker id="pbh" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="var(--honey)"/></marker>
+      <marker id="pbh" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="var(--brand)"/></marker>
     </defs>
     <rect class="n-core" x="20" y="150" width="180" height="104" rx="12"/><text x="110" y="178" text-anchor="middle" class="t-h">Approved</text><text x="110" y="196" text-anchor="middle" class="t-h">content item</text><text x="110" y="218" text-anchor="middle" class="t-sm">captions per platform</text><text x="110" y="234" text-anchor="middle" class="t-sm">media · schedule</text>
     <g class="ads">
@@ -615,7 +615,7 @@
       <tr><td><b>Instagram</b></td><td><span class="tag ok">First release</span></td><td class="p">Caption</td><td class="y">Yes</td><td class="y">Yes</td><td>Professional (business/creator) account; same Meta app review; ~100 API posts / 24h per account</td><td>Free</td></tr>
       <tr><td>TikTok</td><td><span class="tag">Added later</span></td><td class="p">Caption</td><td class="y">Yes</td><td class="y">Yes</td><td>Audited app for public posting (unaudited = private only); in-app preview & consent</td><td>Free</td></tr>
       <tr><td>YouTube</td><td><span class="tag">Added later</span></td><td class="p">Title / description</td><td class="p">Thumbnail only</td><td class="y">Yes</td><td>Video upload via Data API; daily quota (raise via Google audit). Community posts not available through the API</td><td>Free</td></tr>
-      <tr><td><b>LinkedIn</b></td><td><span class="tag ok">Through the extension</span></td><td class="y">Yes</td><td class="y">Yes</td><td class="y">Yes</td><td>The owner's own browser with the ContentBee extension; Page admin for a Company Page</td><td>Free</td></tr>
+      <tr><td><b>LinkedIn</b></td><td><span class="tag ok">Through the extension</span></td><td class="y">Yes</td><td class="y">Yes</td><td class="y">Yes</td><td>The owner's own browser with the TrendBerry extension; Page admin for a Company Page</td><td>Free</td></tr>
       <tr><td>Pinterest</td><td><span class="tag">Added later</span></td><td class="p">Caption</td><td class="y">Yes</td><td class="y">Yes</td><td>Standard API access (trial access first)</td><td>Free</td></tr>
       <tr><td>Threads</td><td><span class="tag">Added later</span></td><td class="y">Yes</td><td class="y">Yes</td><td class="y">Yes</td><td>Meta app review (Threads permissions)</td><td>Free</td></tr>
       <tr><td>X (Twitter)</td><td><span class="tag">Added later</span></td><td class="y">Yes</td><td class="y">Yes</td><td class="y">Yes</td><td>Pay-per-use API credits</td><td>Paid per post (higher for posts with a link)</td></tr>
@@ -623,17 +623,17 @@
   </table>
   <p style="margin-top:10px"><small>Each platform has its own API, account requirements, permissions, media restrictions and app-review process, so not every account can publish every format. “Caption” = text is published together with a photo or video, because that platform has no text-only posts. API prices and limits change: the adapter's manifest records the values checked against the platform's official docs when it is built. See <a href="#s-upload">§15</a> for exactly how each upload works.</small></p>
 
-  <h3 style="margin-top:26px">How ContentBee posts: official APIs by default, or the customer's own browser</h3>
+  <h3 style="margin-top:26px">How TrendBerry posts: official APIs by default, or the customer's own browser</h3>
   <div class="grid g2">
-    <div class="card"><h4><span class="tag ok">USED</span> Official platform APIs, ContentBee's own adapters</h4><p>The owner connects with OAuth once; ContentBee posts through each platform's official API with its own app. No middleman, no per-account fee (X is the exception), full control over formats, retries and errors.</p></div>
+    <div class="card"><h4><span class="tag ok">USED</span> Official platform APIs, TrendBerry's own adapters</h4><p>The owner connects with OAuth once; TrendBerry posts through each platform's official API with its own app. No middleman, no per-account fee (X is the exception), full control over formats, retries and errors.</p></div>
     <div class="card"><h4><span class="tag ok">USED AS BACKUP</span> Assisted posting</h4><p>For the few things no API allows (personal Facebook profiles, TikTok trending sounds, Instagram Story stickers), the ready post is sent to the owner's phone via Telegram. One tap opens the app with media and caption prepared; the owner presses Post.</p></div>
-    <div class="card"><h4><span class="tag bad">NOT USED</span> Unified posting services</h4><p>Third-party services that post on ContentBee's behalf charge per connected account and add a dependency. Not needed: the adapter design gives the same “one call, many platforms” shape inside ContentBee.</p></div>
-    <div class="card"><h4><span class="tag ok">USED, OWNER-APPROVED</span> The ContentBee extension in the customer's own browser</h4><p>A workspace can choose to post from its own Chrome or Brave, where the owner is already logged in. The ContentBee extension posts at the scheduled time and reads the post's public numbers. It runs only after a one-time risk notice, never sees a password and never sends cookies or page content. LinkedIn always goes this way, after a notice of its own. See <a href="#s-upload">§15</a>.</p></div>
-    <div class="card"><h4><span class="tag bad">NEVER USED</span> Bots with passwords</h4><p>A server logging in with the owner's password breaks every platform's rules, gets accounts banned and would make ContentBee hold real passwords. ContentBee never asks for or stores social passwords.</p></div>
+    <div class="card"><h4><span class="tag bad">NOT USED</span> Unified posting services</h4><p>Third-party services that post on TrendBerry's behalf charge per connected account and add a dependency. Not needed: the adapter design gives the same “one call, many platforms” shape inside TrendBerry.</p></div>
+    <div class="card"><h4><span class="tag ok">USED, OWNER-APPROVED</span> The TrendBerry extension in the customer's own browser</h4><p>A workspace can choose to post from its own Chrome or Brave, where the owner is already logged in. The TrendBerry extension posts at the scheduled time and reads the post's public numbers. It runs only after a one-time risk notice, never sees a password and never sends cookies or page content. LinkedIn always goes this way, after a notice of its own. See <a href="#s-upload">§15</a>.</p></div>
+    <div class="card"><h4><span class="tag bad">NEVER USED</span> Bots with passwords</h4><p>A server logging in with the owner's password breaks every platform's rules, gets accounts banned and would make TrendBerry hold real passwords. TrendBerry never asks for or stores social passwords.</p></div>
   </div>
 
   <h3 style="margin-top:26px">Adding a new platform: the plug-in model</h3>
-  <p>Every platform is a <b>plug-in</b> with the same shape. The rest of ContentBee (planner, editor, approvals, queue, analytics, UI) never mentions a platform by name: it asks the <b>platform registry</b> what is available and what each one can do. Adding TikTok later means adding one plug-in folder, not changing the system.</p>
+  <p>Every platform is a <b>plug-in</b> with the same shape. The rest of TrendBerry (planner, editor, approvals, queue, analytics, UI) never mentions a platform by name: it asks the <b>platform registry</b> what is available and what each one can do. Adding TikTok later means adding one plug-in folder, not changing the system.</p>
   <div class="diagram">
   <svg viewBox="0 0 1100 330" role="img" aria-label="Platform registry with plug-ins, each implementing the same adapter contract">
     <defs><marker id="pr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="var(--muted)"/></marker></defs>
@@ -679,7 +679,7 @@
     <div class="card"><h4>Idempotency</h4><p>Each publish job has a unique key, so a retry never creates a duplicate post.</p></div>
   </div>
   <h3 style="margin-top:26px">Markets and languages: market packs</h3>
-  <p>ContentBee is international. Nothing country-specific is built into the core. Each workspace has a <b>region</b> (country, time zone, currency, number and date format, week start) and a list of <b>caption languages</b>. Everything else that changes from one market to another comes from a <b>market pack</b>, a plug-in with the same idea as the platform plug-ins. The <b>Global</b> pack is the default; local packs are added when a market needs them.</p>
+  <p>TrendBerry is international. Nothing country-specific is built into the core. Each workspace has a <b>region</b> (country, time zone, currency, number and date format, week start) and a list of <b>caption languages</b>. Everything else that changes from one market to another comes from a <b>market pack</b>, a plug-in with the same idea as the platform plug-ins. The <b>Global</b> pack is the default; local packs are added when a market needs them.</p>
   <div class="grid g3">
     <div class="card"><h4>Workspace region</h4><p>Time zone drives scheduling, best times and quiet hours. Currency and locale format every price in captions and in the quality check. An agency can have clients in different countries.</p></div>
     <div class="card"><h4>Language registry</h4><p>Which languages the AI writes captions in (first release: English, Spanish, French, German, Portuguese, Italian, Dutch) and which ones the interface is translated into (English first). A post has one caption per workspace language.</p></div>
@@ -702,7 +702,7 @@
   <div class="diagram">
   <svg viewBox="0 0 1100 305" role="img" aria-label="Automatic upload pipeline from scheduler to published post">
     <defs>
-      <marker id="up" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="var(--honey)"/></marker>
+      <marker id="up" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="var(--brand)"/></marker>
       <marker id="upr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="var(--c-bad)"/></marker>
     </defs>
     <rect class="n-plain" x="10" y="40" width="120" height="70" rx="10"/><text x="70" y="66" text-anchor="middle" class="t-b">⏰ Scheduler</text><text x="70" y="84" text-anchor="middle" class="t-sm">Tue 20:00</text><text x="70" y="98" text-anchor="middle" class="t-sm">starts job</text>
@@ -725,8 +725,8 @@
 
   <h3>Two ways a file reaches a platform</h3>
   <div class="grid g2">
-    <div class="card"><h3><span class="ic">🔗</span>Platform pulls it (link)</h3><p>ContentBee keeps every photo and video in its own media storage. For some platforms it creates a <b>temporary private link</b> that expires after a few minutes. The platform downloads the file from that link.</p><p><small>Used by Instagram, Threads, Facebook photos, Pinterest images, TikTok (pull mode).</small></p></div>
-    <div class="card"><h3><span class="ic">⬆️</span>ContentBee pushes it (upload)</h3><p>For others, ContentBee sends the file bytes directly. Big videos are cut into <b>chunks</b> (for example 5–10 MB each) and sent piece by piece, so a weak connection or a failed chunk only resends that piece.</p><p><small>Used by YouTube, X, Facebook videos, TikTok (upload mode), Pinterest videos.</small></p></div>
+    <div class="card"><h3><span class="ic">🔗</span>Platform pulls it (link)</h3><p>TrendBerry keeps every photo and video in its own media storage. For some platforms it creates a <b>temporary private link</b> that expires after a few minutes. The platform downloads the file from that link.</p><p><small>Used by Instagram, Threads, Facebook photos, Pinterest images, TikTok (pull mode).</small></p></div>
+    <div class="card"><h3><span class="ic">⬆️</span>TrendBerry pushes it (upload)</h3><p>For others, TrendBerry sends the file bytes directly. Big videos are cut into <b>chunks</b> (for example 5–10 MB each) and sent piece by piece, so a weak connection or a failed chunk only resends that piece.</p><p><small>Used by YouTube, X, Facebook videos, TikTok (upload mode), Pinterest videos.</small></p></div>
   </div>
 
   <h3 style="margin-top:26px">Text, photo and video posts</h3>
@@ -743,14 +743,14 @@
   </div>
 
   <h3 style="margin-top:26px">Exactly how each platform's adapter uploads</h3>
-  <p>Each adapter follows its platform's official API steps. The rest of ContentBee only says “publish this item to this account”. When a platform changes its API, only that adapter changes.</p>
+  <p>Each adapter follows its platform's official API steps. The rest of TrendBerry only says “publish this item to this account”. When a platform changes its API, only that adapter changes.</p>
   <table class="t">
     <thead><tr><th>Platform</th><th>Text</th><th>Photo</th><th>Video</th></tr></thead>
     <tbody>
       <tr><td><b>Facebook Page</b><br><small>Graph API</small></td><td>Create a feed post with message + link</td><td>Upload photo (file or link) to the Page with caption. Carousel: upload photos unpublished, then one post that attaches them</td><td>Video/Reel upload session: <code>start → upload → finish</code> with description</td></tr>
       <tr><td><b>Instagram</b><br><small>Graph API</small></td><td>Caption only (needs media)</td><td><code>1</code> create media container with image link + caption → <code>2</code> publish container. Carousel: one container per photo, then a carousel container</td><td><code>1</code> create REELS container with video link → <code>2</code> check status until <code>FINISHED</code> → <code>3</code> publish</td></tr>
       <tr><td><b>Threads</b><br><small>Threads API</small></td><td>Create TEXT container → publish</td><td>Create IMAGE container (link) → publish</td><td>Create VIDEO container → wait until ready → publish</td></tr>
-      <tr><td><b>TikTok</b><br><small>Content Posting API</small></td><td>Caption only (needs media)</td><td>Photo post from links (photo mode)</td><td><code>1</code> read creator's allowed privacy options → <code>2</code> init post (upload or pull from link) → <code>3</code> send chunks → <code>4</code> check publish status. The user must have seen the preview and agreed inside ContentBee</td></tr>
+      <tr><td><b>TikTok</b><br><small>Content Posting API</small></td><td>Caption only (needs media)</td><td>Photo post from links (photo mode)</td><td><code>1</code> read creator's allowed privacy options → <code>2</code> init post (upload or pull from link) → <code>3</code> send chunks → <code>4</code> check publish status. The user must have seen the preview and agreed inside TrendBerry</td></tr>
       <tr><td><b>YouTube</b><br><small>Data API</small></td><td>Title + description only</td><td>Not supported as posts (thumbnail only)</td><td>Resumable upload of the video with title, description, tags, privacy → set custom thumbnail. Vertical short videos appear as Shorts</td></tr>
       <tr><td><b>LinkedIn</b><br><small>the extension, in the owner's browser</small></td><td><code>1</code> open the post window as the Page or the person → <code>2</code> check who posts and who will see it → <code>3</code> type the approved text and compare every word → <code>4</code> Post</td><td>The same, with the photos given to LinkedIn's own picker first (up to 20, as uploaded; LinkedIn crops odd shapes itself)</td><td>The same with one video; Post is pressed when LinkedIn shows it as uploaded. A Reel goes out as an ordinary video</td></tr>
       <tr><td><b>Pinterest</b><br><small>API v5</small></td><td>Title + description only</td><td>Create Pin on chosen board with image link, title, description, destination link</td><td><code>1</code> register media → <code>2</code> upload file → <code>3</code> wait until processed → <code>4</code> create Pin with media ID</td></tr>
@@ -778,20 +778,20 @@
     <div class="card"><h4>Last-second safety</h4><p>Right before upload the job checks again: is the post still approved, is the product still in stock, is automation paused? If anything changed, it stops.</p></div>
   </div>
 
-  <h3 style="margin-top:26px">The browser route: posting through the ContentBee extension</h3>
-  <p>Each plug-in says which routes it supports (official API, browser). A workspace picks its route on the Accounts page; the official API is the default. A platform that has only the browser route (LinkedIn) always goes this way, whatever the workspace picked for the others. With the browser route the same publish job runs, but its last step is done by the ContentBee extension in the customer's own Chrome or Brave.</p>
+  <h3 style="margin-top:26px">The browser route: posting through the TrendBerry extension</h3>
+  <p>Each plug-in says which routes it supports (official API, browser). A workspace picks its route on the Accounts page; the official API is the default. A platform that has only the browser route (LinkedIn) always goes this way, whatever the workspace picked for the others. With the browser route the same publish job runs, but its last step is done by the TrendBerry extension in the customer's own Chrome or Brave.</p>
   <div class="grid g2">
-    <div class="card"><h4>Pairing</h4><p>The owner shows a one-time code (10 minutes) in ContentBee and types it in the extension. The browser gets its own token (kept hashed on the server, replaced every week). One browser can serve several workspaces (agencies) and a workspace can have several browsers. "Disconnect this browser" ends it at once.</p></div>
-    <div class="card"><h4>The notice comes first</h4><p>The platforms' rules don't allow automated posting from a browser, and they can limit an account that does it. Before anything is opened, the owner reads what ContentBee does in the browser and what it never does, what the platform can do, and that it is their choice. One notice covers Facebook and Instagram. LinkedIn, whose rules forbid such tools outright, has its own, shown when it is connected, with a link to LinkedIn's rule. Accepting one never counts for the other, and nothing on a platform is opened, listed or linked before the notice that covers it.</p></div>
-    <div class="card"><h4>The live connection</h4><p>The extension keeps a secure WebSocket to ContentBee (a heartbeat every 20 seconds shows "Browser online · last seen"). Jobs arrive one at a time: publish, check whether a post exists, read a post's numbers, list the Pages and accounts, and, only when the owner turns them on, read trend pages and the business's own insights. Every message is checked against a fixed, versioned format; an old extension is asked to update.</p></div>
-    <div class="card"><h4>Publishing</h4><p>The job goes to an online browser that has the account. The extension opens the post composer in a background window (for a Facebook Page, Meta Business Suite's composer, which posts as the Page; for Instagram, instagram.com; for a LinkedIn Page, its admin view, and for a LinkedIn profile, the home page), chooses only that account, fills in the caption, adds the approved photos or video, presses Post and sends back the post's link, read from the public Page or profile. So that the window works while it sits behind the customer's other windows, the extension attaches the browser's debugger to that one tab only, just to make the page act focused and awake to type the approved caption the way a keyboard does, and to click the caption box and the Share button the way a mouse does (the browser shows "ContentBee started debugging this browser" meanwhile), and detaches when the job ends. It posts slowly and only a few times per account per day. If no browser is online the post waits and goes out when one connects. About an hour before a browser post, if no browser that can post it is online, the owner gets one reminder in the app and on Telegram ("open Chrome or Brave so your 18:00 post can go out"). If the grace window still ends with no browser, the post fails without anything posted and offers one tap, in the Queue, the post sheet and on Telegram: "Post now", "Move to the next good time" (the best free hour at least an hour ahead) or "Skip" (back to drafts). The extension asks the browser to keep running with no window open, and the install guide shows the browser's "Continue running background apps" setting and how to start the browser with the computer.</p></div>
-    <div class="card"><h4>Never twice, never guessed</h4><p>Each job has a key the extension remembers. If it stops after pressing Post, ContentBee asks it to look for the post; if it can't be found, ContentBee never posts again by itself: the Queue asks the owner to check the page and choose “It's there” (with the link if they have it) or “Post again”. Every step the extension reports is kept with its time. If the page looks different from what the extension knows, it stops ("the page changed") instead of guessing.</p></div>
+    <div class="card"><h4>Pairing</h4><p>The owner shows a one-time code (10 minutes) in TrendBerry and types it in the extension. The browser gets its own token (kept hashed on the server, replaced every week). One browser can serve several workspaces (agencies) and a workspace can have several browsers. "Disconnect this browser" ends it at once.</p></div>
+    <div class="card"><h4>The notice comes first</h4><p>The platforms' rules don't allow automated posting from a browser, and they can limit an account that does it. Before anything is opened, the owner reads what TrendBerry does in the browser and what it never does, what the platform can do, and that it is their choice. One notice covers Facebook and Instagram. LinkedIn, whose rules forbid such tools outright, has its own, shown when it is connected, with a link to LinkedIn's rule. Accepting one never counts for the other, and nothing on a platform is opened, listed or linked before the notice that covers it.</p></div>
+    <div class="card"><h4>The live connection</h4><p>The extension keeps a secure WebSocket to TrendBerry (a heartbeat every 20 seconds shows "Browser online · last seen"). Jobs arrive one at a time: publish, check whether a post exists, read a post's numbers, list the Pages and accounts, and, only when the owner turns them on, read trend pages and the business's own insights. Every message is checked against a fixed, versioned format; an old extension is asked to update.</p></div>
+    <div class="card"><h4>Publishing</h4><p>The job goes to an online browser that has the account. The extension opens the post composer in a background window (for a Facebook Page, Meta Business Suite's composer, which posts as the Page; for Instagram, instagram.com; for a LinkedIn Page, its admin view, and for a LinkedIn profile, the home page), chooses only that account, fills in the caption, adds the approved photos or video, presses Post and sends back the post's link, read from the public Page or profile. So that the window works while it sits behind the customer's other windows, the extension attaches the browser's debugger to that one tab only, just to make the page act focused and awake to type the approved caption the way a keyboard does, and to click the caption box and the Share button the way a mouse does (the browser shows "TrendBerry started debugging this browser" meanwhile), and detaches when the job ends. It posts slowly and only a few times per account per day. If no browser is online the post waits and goes out when one connects. About an hour before a browser post, if no browser that can post it is online, the owner gets one reminder in the app and on Telegram ("open Chrome or Brave so your 18:00 post can go out"). If the grace window still ends with no browser, the post fails without anything posted and offers one tap, in the Queue, the post sheet and on Telegram: "Post now", "Move to the next good time" (the best free hour at least an hour ahead) or "Skip" (back to drafts). The extension asks the browser to keep running with no window open, and the install guide shows the browser's "Continue running background apps" setting and how to start the browser with the computer.</p></div>
+    <div class="card"><h4>Never twice, never guessed</h4><p>Each job has a key the extension remembers. If it stops after pressing Post, TrendBerry asks it to look for the post; if it can't be found, TrendBerry never posts again by itself: the Queue asks the owner to check the page and choose “It's there” (with the link if they have it) or “Post again”. Every step the extension reports is kept with its time. If the page looks different from what the extension knows, it stops ("the page changed") instead of guessing.</p></div>
     <div class="card"><h4>Results</h4><p>Once a day for a week the extension reads the post's public numbers (views or reach, likes, comments, shares). They feed the same analytics and learning, marked "from the page".</p></div>
     <div class="card"><h4>Reading at a person's pace</h4><p>When the owner turns it on, the extension also reads, without clicking or typing: the public top posts of the niche hashtags and competitors the owner picked, and the business's own insights pages (reach, followers, when followers are online, content types, its own top posts) for its own connected Page and account only. One read at a time, a few pages with random pauses, a gap between reads, only in the daytime of the workspace's time zone, a daily page limit per account shared by both kinds, never close to a post (a post always goes first). If the platform shows a check, a warning or a login page, reading stops on that platform at once, with one notice in the app and on Telegram, until the owner resumes it. Only numbers and short public text are kept, never anything about a follower; the own insights become estimated evidence for best times, formats, research and the plan, shown on Analytics as "Your audience · From your browser".</p></div>
     <div class="card"><h4>Trends into research and one extra post</h4><p>The research agent combines what the browser read with the web and the business's own results; each finding shows where it came from, and anything read in the browser stays "estimated". Twice a week, in the workspace's own time zone, a quick trend check looks at the fresh readings: code decides whether a trend is strong (fresh, clear, seen in more than one place, a format the platform can post), a small AI call proposes an idea that fits the business, and code checks it. At most one extra post per check is written and sent for approval in the app and on Telegram. It is never published by itself, even on Autopilot, and nothing promises reach.</p></div>
     <div class="card"><h4>Comments and approved replies</h4><p>When the owner turns on the comment helper, the extension also reads, at the same pace and inside the same daily limit, the new comments on the business's own recent posts: only each comment's text and the commenter's display name, kept for 30 days. Code flags spam and abuse; the AI suggests a short reply in the brand's voice (or says the owner should answer), and code checks it. The comment and the suggestion wait in Approvals → Comments and on Telegram with Approve, Edit or Skip. Only after a person approves does the extension type that reply into that one comment's reply box, as the connected account and never as somebody else, press its button and check that it shows; if it is unsure whether the reply went out, it looks before trying again. Nothing is ever replied automatically, Autopilot included.</p></div>
     <div class="card"><h4>The reach playbook</h4><p>After a week is planned, code applies what is most likely to help reach, never promised: formats by evidence (the business's own results, then its audience, then the niche's top posts), Reels made from the owner's own unused videos first, a carousel where a product has several photos, a first line that says what matters before the platform folds the caption (no clickbait, no promises), a niche, medium and local hashtag mix, and the audience's online hours. Each choice shows its reason and how sure it is (verified, estimated or a sensible default). The week's one small experiment is the A/B test, and a notice comes when the posting rhythm drops.</p></div>
-    <div class="card"><h4>Privacy and control</h4><p>The extension sends only post links, numbers, account names and pictures, the short public text of the reads above (and the comments on the business's own posts when the comment helper is on), and short error messages: never passwords, cookies, screenshots or private messages. Every action is in the audit log. ContentBee can switch the route off for everyone, and each workspace can pause it.</p></div>
+    <div class="card"><h4>Privacy and control</h4><p>The extension sends only post links, numbers, account names and pictures, the short public text of the reads above (and the comments on the business's own posts when the comment helper is on), and short error messages: never passwords, cookies, screenshots or private messages. Every action is in the audit log. TrendBerry can switch the route off for everyone, and each workspace can pause it.</p></div>
   </div>
 </section>
 
@@ -845,7 +845,7 @@
 <!-- 17 -->
 <section class="sec" id="s-learn">
   <div class="sec-head"><span class="num">17</span><h2>Performance learning</h2></div>
-  <p class="sec-sub">After publishing, ContentBee measures real results and works out which themes, formats and posting times work for this particular business.</p>
+  <p class="sec-sub">After publishing, TrendBerry measures real results and works out which themes, formats and posting times work for this particular business.</p>
   <div class="diagram">
     <div class="flow">
       <div class="st"><span class="k">COLLECT</span><b>Metrics</b><span>reach, impressions, reactions, comments, shares, saves, clicks, video views. Pulled at 1h, 24h, 7d</span></div>
@@ -906,13 +906,13 @@
 <!-- 19 -->
 <section class="sec" id="s-security">
   <div class="sec-head"><span class="num">19</span><h2>Accounts, permissions & security</h2></div>
-  <p class="sec-sub">ContentBee posts on behalf of real businesses, so access must be tightly controlled.</p>
+  <p class="sec-sub">TrendBerry posts on behalf of real businesses, so access must be tightly controlled.</p>
   <div class="grid g3">
     <div class="card"><h3><span class="ic">🔐</span>Social connections</h3><ul><li>Official OAuth for each platform, only the scopes needed</li><li>Tokens encrypted at rest and never shown in the UI</li><li>Auto-refresh before expiry</li><li>On disconnect, publishing pauses for that account and the user gets a Telegram “reconnect” alert</li></ul></div>
     <div class="card"><h3><span class="ic">🧱</span>Workspace isolation</h3><ul><li>Every query is scoped by workspace</li><li>Media files use private storage with expiring links</li><li>The AI context contains only that workspace's brain</li><li>Agencies switch workspaces explicitly. Data never mixes.</li></ul></div>
     <div class="card"><h3><span class="ic">🧾</span>Accountability</h3><ul><li>Roles are checked on dashboard and Telegram alike</li><li>Audit log: who approved, edited, published, and from where</li><li>Pause-all switch for automation</li><li>Autopilot must be turned on explicitly per platform</li></ul></div>
   </div>
-  <div class="callout info"><b>ContentBee staff (the admin area):</b> the team runs the business from a separate admin area at <code>/admin</code>. Staff are not workspace members: each has a staff role, a named set of permissions (see the overview, see or suspend users and workspaces, view a workspace as the customer, help with billing, edit the price list and the free trial, see AI costs, look after background work, change product settings and write announcements, manage staff and roles, read the admin audit log, privacy export and delete). Staff must pass two-step login (an authenticator app code) before anything opens, every admin request checks exactly one permission on the server, and everyone else just gets "not found". Every change needs a reason and is written to an append-only admin audit log; "view as customer" is read-only and logged. Refunds, longer trials and cancellations go through the payment provider, never around it; a new price is for new customers, and everyone else keeps the price they signed up with. Staff never see social tokens, passwords, cookies or private messages.</div>
+  <div class="callout info"><b>TrendBerry staff (the admin area):</b> the team runs the business from a separate admin area at <code>/admin</code>. Staff are not workspace members: each has a staff role, a named set of permissions (see the overview, see or suspend users and workspaces, view a workspace as the customer, help with billing, edit the price list and the free trial, see AI costs, look after background work, change product settings and write announcements, manage staff and roles, read the admin audit log, privacy export and delete). Staff must pass two-step login (an authenticator app code) before anything opens, every admin request checks exactly one permission on the server, and everyone else just gets "not found". Every change needs a reason and is written to an append-only admin audit log; "view as customer" is read-only and logged. Refunds, longer trials and cancellations go through the payment provider, never around it; a new price is for new customers, and everyone else keeps the price they signed up with. Staff never see social tokens, passwords, cookies or private messages.</div>
 </section>
 
 <!-- 20 -->

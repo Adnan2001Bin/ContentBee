@@ -163,7 +163,7 @@ describe.skipIf(!run)("text engine on the database (A2)", () => {
     expect((await w.read())!.status).toBe("idea");
   });
 
-  it("Autopilot's sweep writes idea posts due within 48 hours on Autopilot platforms only, as ContentBee", async () => {
+  it("Autopilot's sweep writes idea posts due within 48 hours on Autopilot platforms only, as TrendBerry", async () => {
     const w = await world();
     const later = await makePost(db.db, w.ws.id, "idea", { productId: w.product.id, platforms: ["facebook"], scheduledAt: new Date("2026-04-20T15:00:00Z") });
     const draft = await makePost(db.db, w.ws.id, "draft", { productId: w.product.id, platforms: ["facebook"], scheduledAt: new Date("2026-04-07T10:00:00Z") });
@@ -206,9 +206,9 @@ describe.skipIf(!run)("text engine on the database (A2)", () => {
     expect((r.ai as PostAi).fallback).toBeNull();
     expect(notices).toContainEqual({ kind: "approval_waiting", postId: w.post.id });
     const audit = await withWorkspace(db.db, w.ws.id, (s) => auditRepo.list(s));
-    expect(audit.find((a) => a.action === "post.written")).toMatchObject({ via: "ai", actorMemberId: null, actorLabel: "ContentBee" });
+    expect(audit.find((a) => a.action === "post.written")).toMatchObject({ via: "ai", actorMemberId: null, actorLabel: "TrendBerry" });
     expect((audit.find((a) => a.action === "post.written")!.detail as { what: string }).what).toMatch(/ahead of time/);
-    expect((audit.find((a) => a.action === "post.submitted")!.detail as { what: string }).what).toMatch(/ContentBee wrote .* ahead of time and sent it for approval/);
+    expect((audit.find((a) => a.action === "post.submitted")!.detail as { what: string }).what).toMatch(/TrendBerry wrote .* ahead of time and sent it for approval/);
     const inApp = await withSystem(db.db, (s) => s.tx.select().from(notifications).where(eq(notifications.workspaceId, w.ws.id)));
     expect(inApp.some((n) => n.kind === "approval_waiting" && n.memberId === w.owner.id && /waiting for your approval/.test(n.text))).toBe(true);
     // never twice: written once, the later idea and the typed one untouched

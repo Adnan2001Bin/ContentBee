@@ -4,6 +4,7 @@
    never a promise. */
 import { and, eq, gte } from "drizzle-orm";
 import { auditRepo, notificationsRepo, postsRepo, schema, systemRepo, withSystem, withWorkspace, type ScopedTx } from "@contentbee/db";
+import { BRAND } from "@contentbee/shared/brand";
 import { RHYTHM_ACTION, rhythmCheck, rhythmText, type Rhythm } from "@contentbee/shared/rules/playbook";
 import type { Engine } from "./deps";
 import { flush, outbox } from "./publish";
@@ -30,7 +31,7 @@ export async function rhythmFor(e: Engine, workspaceId: string): Promise<Rhythm 
     if (!rh.drop || (await warnedSince(s, new Date(now.getTime() - 7 * DAY)))) return { ...rh, warned: false };
     const text = rhythmText(rh);
     await notificationsRepo.add(s, { kind: "rhythm_drop", text, link: "/app/calendar", at: now });
-    await auditRepo.append(s, { actorMemberId: null, actorLabel: "ContentBee", via: "system", action: RHYTHM_ACTION, targetType: "workspace", targetId: workspaceId, detail: { what: `Posting slowed down: ${rh.last7} in the last 7 days, usually about ${Math.round(rh.usual)} a week, ${rh.upcoming} lined up` } });
+    await auditRepo.append(s, { actorMemberId: null, actorLabel: BRAND.name, via: "system", action: RHYTHM_ACTION, targetType: "workspace", targetId: workspaceId, detail: { what: `Posting slowed down: ${rh.last7} in the last 7 days, usually about ${Math.round(rh.usual)} a week, ${rh.upcoming} lined up` } });
     out.events.push({ type: "notification.created" });
     out.notices.push({ kind: "rhythm_drop", text });
     return { ...rh, warned: true };

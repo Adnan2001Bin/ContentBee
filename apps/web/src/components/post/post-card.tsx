@@ -6,11 +6,12 @@ import type { ComponentProps } from "react";
 import { PlatformStack } from "@/components/platform/platform-icon";
 import { type ArtProduct } from "@/lib/product-art";
 import { studioArt } from "@/components/studio/post-editor";
+import { BRAND } from "@contentbee/shared/brand";
 import type { ContentItem } from "@contentbee/shared/types";
 import { POST_STATUS_META, StatusBadge } from "./status-badge";
 
 /** (AWP) The mark on a post that ContentBee's automatic weekly plan made. */
-export const AUTO_PLANNED = "Planned by ContentBee";
+export const AUTO_PLANNED = `Planned by ${BRAND.name}`;
 /** (A9) The mark on the week's small experiment. */
 export const EXPERIMENT = "Experiment";
 /** (R3) The mark on the trend check's extra post (always for a person's approval). */

@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Logo } from "@/components/ui/misc";
+import { BRAND } from "@contentbee/shared/brand";
 import { browserPlatformNames } from "@contentbee/shared/rules/browser-route";
 import { browserTexts, fill } from "@contentbee/shared/rules/browser-texts";
 
@@ -13,7 +14,7 @@ export default function Page() {
   return (
     <div className="flex min-h-dvh flex-col px-5 py-4 md:px-10 md:py-6">
       <header>
-        <Link href="/" aria-label="ContentBee home"><Logo /></Link>
+        <Link href="/" aria-label={`${BRAND.name} home`}><Logo /></Link>
       </header>
       <main id="main" className="flex flex-1 justify-center py-10">
         <article className="w-full max-w-[640px]">

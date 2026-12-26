@@ -16,6 +16,7 @@ import type { Redis } from "ioredis";
 import type { BrowserRouteConfig } from "@contentbee/config";
 import { auditRepo, browserRepo, withSystem, withWorkspace, type Db, type SystemTx } from "@contentbee/db";
 import { BROWSER_TIMEOUT_MS, browserHousekeeping, commentsHousekeeping, dispatchReplies, replyAnswer, sha256, trendAnswer, trendTick, wakeBrowserWaiting, type Engine } from "@contentbee/engine";
+import { BRAND } from "@contentbee/shared/brand";
 import { registry } from "@contentbee/shared/platforms/registry";
 import type { PlatformId } from "@contentbee/shared/platforms/types";
 import { CLOSE, COMMENTS_MIN_VERSION, extensionKnows, REPLY_MIN_VERSION, HEARTBEAT_MS, INSIGHTS_MIN_VERSION, PROTOCOL_VERSION, parseClient, parseResult, TRENDS_MIN_VERSION, versionAtLeast, type BrowserPlatform, type ClientMsg, type JobBody, type ServerMsg } from "@contentbee/shared/rules/browser-protocol";
@@ -333,7 +334,7 @@ export class BrowserGateway {
       const data = parseResult(job.kind as JobBody["kind"], m.data);
       if (!data) {
         saved = await withSystem(this.d.db, (s) => browserRepo.finishJob(s, job.id, conn.deviceId, { state: "failed", errorCode: "internal", errorMessage: "The extension's answer couldn't be read.", errorStage: job.kind === "publish" ? "after_submit" : "before_submit", now }));
-        line = `Browser “${conn.name}” sent an answer ContentBee couldn't read (${job.kind}${on ? ` on ${on}` : ""})`;
+        line = `Browser “${conn.name}” sent an answer ${BRAND.name} couldn't read (${job.kind}${on ? ` on ${on}` : ""})`;
       } else {
         saved = await withSystem(this.d.db, async (s) => {
           const r = await browserRepo.finishJob(s, job.id, conn.deviceId, { state: "done", result: data, now });

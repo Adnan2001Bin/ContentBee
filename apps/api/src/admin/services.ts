@@ -6,6 +6,7 @@ import type { z } from "zod";
 import { fromNodeHeaders } from "better-auth/node";
 import { adminBusinessRepo, adminRepo, billingRepo, browserRepo, withSystem, withWorkspace, workspacesRepo } from "@contentbee/db";
 import { uuidv7 } from "@contentbee/config";
+import { BRAND } from "@contentbee/shared/brand";
 import type {
   AdminAuditPageSchema, AdminMeSchema, AdminOverviewSchema, AdminStaffListSchema, AdminUserDetailSchema, AdminUserRowSchema, AdminWorkspaceDetailSchema, AdminWorkspaceRowSchema,
 } from "@contentbee/shared/contract";
@@ -250,7 +251,7 @@ export async function exportUser(d: AdminDeps, c: StaffCtx, id: string, reason: 
   if (!data) throw new HttpError("not_found", "That person no longer exists.");
   await record(d, c, { permission: "privacy.export", action: "privacy.exported", targetType: "user", targetId: id, targetLabel: data.user.email, reason });
   const file = { exportedAt: d.clock.now().toISOString(), ...data, logins: data.logins.map((l) => ({ ...l, provider: METHOD[l.provider] ?? l.provider })) };
-  return { body: Buffer.from(JSON.stringify(file, null, 2)), mime: "application/json", filename: `contentbee-account-${id}.json` };
+  return { body: Buffer.from(JSON.stringify(file, null, 2)), mime: "application/json", filename: `${BRAND.slug}-account-${id}.json` };
 }
 
 /** A privacy request: deletes the account. Workspaces only this person owns start the usual deletion flow (14 days,
@@ -265,7 +266,7 @@ export async function deleteUser(d: AdminDeps, c: StaffCtx, id: string, body: { 
     if (w.status === "deletion_pending") continue;
     await withWorkspace(d.db, w.id, async (s) => {
       await workspacesRepo.update(s, { status: "deletion_pending", deletionAt: new Date(now.getTime() + DELETE_GRACE_DAYS * 864e5) });
-      await workspaceAudit(s, {}, "workspace.deletion_requested", `ContentBee support started deleting this workspace: its owner's account was deleted on request (in ${DELETE_GRACE_DAYS} days)`, { type: "workspace", id: w.id }, "system");
+      await workspaceAudit(s, {}, "workspace.deletion_requested", `${BRAND.support} started deleting this workspace: its owner's account was deleted on request (in ${DELETE_GRACE_DAYS} days)`, { type: "workspace", id: w.id }, "system");
     });
     deleting++;
   }

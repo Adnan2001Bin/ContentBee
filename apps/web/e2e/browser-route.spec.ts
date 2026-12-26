@@ -4,15 +4,15 @@ import { expect, test } from "@playwright/test";
    the install guide, a pairing code, the browser that pairs, the Pages it found, "Post here", pause and disconnect. */
 test("browser route: notice → guide → code → paired → link a Page → pause → disconnect", async ({ page }) => {
   await page.goto("/app/accounts");
-  const route = page.getByRole("region", { name: "How ContentBee posts" });
+  const route = page.getByRole("region", { name: "How TrendBerry posts" });
   await expect(route).toBeVisible();
-  await route.getByRole("radio", { name: "Your browser (ContentBee extension)" }).click();
+  await route.getByRole("radio", { name: "Your browser (TrendBerry extension)" }).click();
 
   const notice = page.getByRole("dialog", { name: "Before you post from your browser" });
   await expect(notice).toBeVisible();
   const go = notice.getByRole("button", { name: "Post from my browser" });
   await expect(go).toBeDisabled();
-  await notice.getByLabel("I understand the risks and want ContentBee to post from my browser.").check();
+  await notice.getByLabel("I understand the risks and want TrendBerry to post from my browser.").check();
   await go.click();
   await expect(notice).toBeHidden();
   await expect(route.getByText("No browser is connected yet.")).toBeVisible();
@@ -31,7 +31,7 @@ test("browser route: notice → guide → code → paired → link a Page → pa
   await guide.getByRole("button", { name: "Show a pairing code" }).click();
   await expect(guide).toBeHidden();
 
-  await expect(route.getByTestId("pair-code")).toHaveText(/^CB-[A-Z2-9]{4}-[A-Z2-9]{4}$/);
+  await expect(route.getByTestId("pair-code")).toHaveText(/^TB-[A-Z2-9]{4}-[A-Z2-9]{4}$/);
   // the demo's fake extension pairs a moment later
   await expect(route.getByRole("list", { name: "Connected browsers" }).getByText("Chrome on this computer")).toBeVisible({ timeout: 15_000 });
   await expect(route.getByTestId("pair-code")).toBeHidden();
@@ -53,6 +53,6 @@ test("browser route: notice → guide → code → paired → link a Page → pa
 
 test("the extension's privacy page is public", async ({ page }) => {
   await page.goto("/privacy/extension");
-  await expect(page.getByRole("heading", { name: "ContentBee browser extension: privacy" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "TrendBerry browser extension: privacy" })).toBeVisible();
   await expect(page.getByText(/never sends: your passwords, cookies/)).toBeVisible();
 });

@@ -218,7 +218,7 @@ export function SceneText({ n, text, locked, why, onSave }: { n: number; text: s
         title={locked ? (why ?? undefined) : undefined}
         onBlur={(e) => { if (locked) return; const t = e.target.value.trim(); if (t && t !== text) onSave(t); }}
         onKeyDown={(e) => e.key === "Enter" && (e.target as HTMLInputElement).blur()}
-        className={cn("h-8 rounded-sm border border-transparent bg-transparent px-1.5 text-sm font-semibold outline-none focus-visible:shadow-glow", locked ? "cursor-not-allowed text-muted-foreground" : "hover:border-line focus:border-ink")}
+        className={cn("h-8 rounded-sm border border-transparent bg-transparent px-1.5 text-sm font-semibold outline-none focus-visible:shadow-focus", locked ? "cursor-not-allowed text-muted-foreground" : "hover:border-line focus:border-ink")}
       />
       {locked && why && <span id={whyId} className="sr-only">{why}</span>}
     </>

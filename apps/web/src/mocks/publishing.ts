@@ -1,5 +1,6 @@
 /* Publishing engine for the demo: turns content items into platform posts and runs them through the
    platform adapters from the registry (all mock adapters in the frontend phase). */
+import { BRAND } from "@contentbee/shared/brand";
 import { registry } from "@contentbee/shared/platforms/registry";
 import { platformNames } from "@contentbee/shared/rules/registry-text";
 import type { ConnectedAccount, MediaRef, PlatformId, PlatformPost } from "@contentbee/shared/platforms/types";
@@ -96,7 +97,7 @@ export async function publishPostNow(postId: string): Promise<PostStatus> {
     item.status = "failed";
     item.failReason = failed.attempts.at(-1)?.result;
     addNotification("publish_failed", `“${item.title}” failed on ${registry.manifest(failed.platform).name}`);
-    addAudit("ContentBee AI", "ai", `Publishing “${item.title}” failed on ${registry.manifest(failed.platform).name}`);
+    addAudit(BRAND.ai, "ai", `Publishing “${item.title}” failed on ${registry.manifest(failed.platform).name}`);
   } else if (reconnect) {
     item.status = "reconnect";
     item.failReason = reconnect.attempts.at(-1)?.result;
@@ -105,7 +106,7 @@ export async function publishPostNow(postId: string): Promise<PostStatus> {
     item.failReason = undefined;
     const names = platformNames(item.platforms);
     addNotification("published", `“${item.title}” published on ${names}`);
-    addAudit("ContentBee AI", db.workspace.modes[item.platforms[0]] === "autopilot" ? "autopilot" : "ai", `Published “${item.title}” on ${names}`);
+    addAudit(BRAND.ai, db.workspace.modes[item.platforms[0]] === "autopilot" ? "autopilot" : "ai", `Published “${item.title}” on ${names}`);
   }
   return item.status;
 }

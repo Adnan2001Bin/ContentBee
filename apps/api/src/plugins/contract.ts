@@ -6,6 +6,7 @@ import type { ZodTypeProvider } from "@fastify/type-provider-zod";
 import { fromNodeHeaders } from "better-auth/node";
 import { z } from "zod";
 import { adminRepo, billingRepo, membersRepo, withSystem, withWorkspace, workspacesRepo, type Db } from "@contentbee/db";
+import { BRAND } from "@contentbee/shared/brand";
 import { ADMIN_TEXT, rolePermissions, STAFF_2FA_MAX_AGE_MS } from "@contentbee/shared/rules/admin-permissions";
 import { CHECKOUT_TEXT, READ_ONLY_TEXT } from "@contentbee/shared/rules/billing";
 import type { Clock } from "@contentbee/config";
@@ -55,7 +56,7 @@ export const VIEW_AS_ROUTES = new Set([
   "accounts.list", "publishing.jobs", "analytics.get", "audit.list", "comments.list", "video.get", "system.announcements",
 ]);
 /** (AD1) The member a view-as session acts as: no real member (nobody's "mine"), the Viewer role (no write buttons). */
-export const VIEW_AS_MEMBER: ActiveMember = { id: "00000000-0000-0000-0000-000000000000", role: "viewer", label: "ContentBee support" };
+export const VIEW_AS_MEMBER: ActiveMember = { id: "00000000-0000-0000-0000-000000000000", role: "viewer", label: BRAND.support };
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export const isUuid = (v: string | undefined): v is string => !!v && UUID.test(v);

@@ -2,6 +2,7 @@
    test message. Taps and typed messages arrive at the webhook (../telegram/webhook.ts). */
 import { createHash, randomBytes } from "node:crypto";
 import { postsRepo, telegramRepo, withWorkspace, type ScopedTx } from "@contentbee/db";
+import { BRAND } from "@contentbee/shared/brand";
 import { instantToWallTime } from "@contentbee/shared/rules/format";
 import { LINK_CODE_MINUTES, newLinkCode } from "@contentbee/shared/rules/telegram";
 import type { TelegramMessage, WallTime } from "@contentbee/shared/types";
@@ -88,7 +89,7 @@ export async function test(deps: ServiceDeps, ctx: WorkspaceCtx): Promise<{ sent
     if (!link) throw new HttpError("invalid", "Link Telegram first: open the bot and send your code.");
     const chat: Chat = { linkId: link.id, memberId: ctx.member.id, role: ctx.member.role, chatId: link.tgChatId };
     const p = await place(s, deps.clock);
-    return bot.say(p, chat, { text: `👋 Hi ${ctx.member.label}! This is a test from ContentBee (${p.name}). Posts that need you will arrive here.` });
+    return bot.say(p, chat, { text: `👋 Hi ${ctx.member.label}! This is a test from ${BRAND.name} (${p.name}). Posts that need you will arrive here.` });
   });
   await bot.deliver([out]);
   return { sent: true };

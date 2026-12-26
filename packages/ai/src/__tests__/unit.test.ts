@@ -3,6 +3,7 @@
    the recorded replays and the safe page reader. */
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
+import { BRAND } from "@contentbee/shared/brand";
 import { registry } from "@contentbee/shared/platforms/registry";
 import { markets } from "@contentbee/shared/markets/registry";
 import { languages } from "@contentbee/shared/markets/languages";
@@ -167,6 +168,11 @@ describe("fake and recorded providers", () => {
     expect((await rec.generate(r())).value).toEqual({ ok: true });
     await expect(rec.generate(r({ system: "changed" }))).rejects.toBeInstanceOf(MissingRecordingError);
     expect(requestKey(r({ promptVersion: "t-2" }) as LlmRequest<unknown>)).not.toBe(key);
+  });
+  it("(BR1) a renamed product keeps its recordings: the name in a prompt never changes the key, every other word does", () => {
+    const key = (system: string) => requestKey(r({ system }) as LlmRequest<unknown>);
+    expect(key(`You help the owners who use ${BRAND.name}.`)).toBe(key("You help the owners who use ContentBee."));
+    expect(key(`You help the owners who use ${BRAND.name}.`)).not.toBe(key("You help the owners who use Another."));
   });
   it("a real provider is refused in tests unless AI_LIVE=1, and needs its key", () => {
     const cfg = { provider: "anthropic" as const, apiKey: "k", models: { writer: "w", fast: "f" }, caps: { monthlyUsd: 1, dailyUsd: 1, globalMonthlyUsd: 1 }, researchMaxSearches: 3, researchAutorun: false };

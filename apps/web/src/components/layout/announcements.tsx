@@ -61,7 +61,7 @@ export function AnnouncementBox({ level, text, onClose, className }: { level: An
         {text}
       </span>
       {onClose && (
-        <button type="button" aria-label="Close this message" onClick={onClose} className="-my-0.5 grid size-6 shrink-0 place-items-center rounded-full text-muted-foreground outline-none hover:bg-ink/10 hover:text-ink focus-visible:shadow-glow">
+        <button type="button" aria-label="Close this message" onClick={onClose} className="-my-0.5 grid size-6 shrink-0 place-items-center rounded-full text-muted-foreground outline-none hover:bg-ink/10 hover:text-ink focus-visible:shadow-focus">
           <X className="size-4" aria-hidden />
         </button>
       )}

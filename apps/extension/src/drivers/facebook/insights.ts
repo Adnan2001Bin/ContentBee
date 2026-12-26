@@ -13,6 +13,7 @@
    any number fails (`ui_changed`, which never stops reading). */
 import { parseCount } from "../../lib/numbers";
 import { DriverError, uiLang, waitFor, type DriverCtx, type StepResult } from "../common";
+import { BRAND } from "@contentbee/shared/brand";
 import { FEW_FOLLOWERS_TEXT } from "@contentbee/shared/rules/insights-page";
 import { activeHoursOnPage, anyNumbers, answer, cardNumbers, formatSplitOnPage, labeledNumbers, merge, periodOnPage, softWait, type InsightsAcc, type InsightsBody, type OwnPost } from "../insights-common";
 import { checkStop, postLink, scrollSome } from "../trend-common";
@@ -26,8 +27,8 @@ function insightsPage(): FacebookSelectors {
   const sel = FACEBOOK[uiLang()];
   if (!sel) throw new DriverError("unsupported_language", "Facebook is set to a language the extension can't read yet. Switch Facebook to English and try again.");
   checkStop("Facebook");
-  if (sel.blockedUrl.test(location.pathname)) throw new DriverError("checkpoint", "Facebook is asking for a security check, so ContentBee stopped reading there. Open Facebook, finish what it asks, then press Resume in ContentBee.");
-  if (document.querySelector(sel.loginPassword)) throw new DriverError("not_logged_in", "You're not logged in to Facebook in this browser, so ContentBee stopped reading there. Log in, then press Resume in ContentBee.");
+  if (sel.blockedUrl.test(location.pathname)) throw new DriverError("checkpoint", `Facebook is asking for a security check, so ${BRAND.name} stopped reading there. Open Facebook, finish what it asks, then press Resume in ${BRAND.name}.`);
+  if (document.querySelector(sel.loginPassword)) throw new DriverError("not_logged_in", `You're not logged in to Facebook in this browser, so ${BRAND.name} stopped reading there. Log in, then press Resume in ${BRAND.name}.`);
   return sel;
 }
 
@@ -35,7 +36,7 @@ const start = (data: InsightsAcc | undefined): InsightsAcc => ({ ...(data ?? { p
 const stop = () => checkStop("Facebook");
 
 function finish(acc: InsightsAcc): StepResult {
-  if (!anyNumbers(acc)) throw new DriverError("ui_changed", "Facebook's insights pages didn't show any numbers ContentBee knows, so nothing was read. Nothing was clicked or changed.");
+  if (!anyNumbers(acc)) throw new DriverError("ui_changed", `Facebook's insights pages didn't show any numbers ${BRAND.name} knows, so nothing was read. Nothing was clicked or changed.`);
   return { done: answer(acc) };
 }
 

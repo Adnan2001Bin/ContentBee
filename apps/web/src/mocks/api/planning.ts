@@ -1,5 +1,6 @@
 /* Mock planning API (F7): research actions, rescheduling, "generate next week" and campaign creation.
    Campaign posts come from lib/campaign-plan, so the drawer's proposal and the saved slots always agree. */
+import { BRAND } from "@contentbee/shared/brand";
 import { avoidHours, pickExperiment, weekNumber } from "@contentbee/shared/rules/learning";
 import { applyPlaybook } from "@contentbee/shared/rules/playbook";
 import { mondayIndex } from "@contentbee/shared/rules/campaign-plan";
@@ -131,7 +132,7 @@ export const researchApi = {
       opts?.onProgress?.(100);
       const db = getDb();
       db.research.updatedAt = nowWall();
-      addAudit("ContentBee", "web", "Ran this week's research again");
+      addAudit(BRAND.name, "web", "Ran this week's research again");
       return { ...withEvents(db.research), trendCheck: mockCheckView() } as ResearchReport;
     }, "This week's research couldn't finish. Your plan still uses last week's research."),
   /** "Use in plan" on a finding: adds (or removes) an idea post for next week. Returns whether it is now in the plan. */
@@ -214,7 +215,7 @@ export const postPlanApi = {
       db.posts.push(...made);
       // (A9 follow-up) the week's date as the workspace writes dates, never ISO
       const week = regionFmt(db.workspace.region, nowWall()).date(first, { day: "numeric", month: "long" });
-      addAudit("ContentBee", "web", `Planned ${countText(made.length, { one: "post", other: "posts" })} for the week of ${week}`);
+      addAudit(BRAND.name, "web", `Planned ${countText(made.length, { one: "post", other: "posts" })} for the week of ${week}`);
       return { posts: made, by: "rules", fallback: null, paused: false };
     }, "The AI couldn't plan the week right now. Nothing was changed."),
 };
@@ -291,7 +292,7 @@ export const campaignPlanApi = {
       const c = findCampaign(id);
       const made = fillSlotIdeas(c, db.posts.filter((p) => p.campaignId === id), db.products, nowWall().slice(0, 10), bestGrid(), db.posts.find((p) => p.campaignId === id && p.giveaway)?.giveaway ?? null, { busy: busySlots(), business: businessWords(db.workspace) }).map(ideaPost);
       db.posts.push(...made);
-      addAudit("ContentBee", "web", `Drafted ${countText(made.length, { one: "post", other: "posts" })} for “${c.name}”`);
+      addAudit(BRAND.name, "web", `Drafted ${countText(made.length, { one: "post", other: "posts" })} for “${c.name}”`);
       return made.length;
     }, "The AI couldn't write the posts right now. Try again."),
 };

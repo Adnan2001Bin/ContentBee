@@ -7,6 +7,7 @@
    nothing usable, and says why. Planned posts are idea posts (a person approves every post); the team gets the
    "new posts planned" notice (Telegram through the notifier, in the app for members who keep that alert on). */
 import { accountsRepo, aiRepo, analyticsRepo, auditRepo, automationRepo, billingRepo, campaignsRepo, learningRepo, mediaRepo, membersRepo, notificationsRepo, postsRepo, prefsRepo, productsRepo, researchRepo, trendsRepo, withWorkspace, workspacesRepo, type Db, type ScopedTx } from "@contentbee/db";
+import { BRAND } from "@contentbee/shared/brand";
 import { applyPlaybook, type PlaybookCtx } from "@contentbee/shared/rules/playbook";
 import { billing as billingFixture } from "@contentbee/shared/fixtures";
 import { billingDay } from "@contentbee/shared/rules/billing";
@@ -284,7 +285,7 @@ export async function plannedInApp(s: ScopedTx, n: { count: number; what: string
     if (m.status !== "active" || m.id === n.exceptMemberId || !can(m.role as Role, "edit")) continue;
     const prefs = await prefsRepo.get(s, m.id);
     if (!mergeNotify(prefs?.notify as Parameters<typeof mergeNotify>[0]).posts_planned?.inapp) continue;
-    await notificationsRepo.add(s, { kind: "posts_planned", memberId: m.id, text: plannedText("ContentBee", n.count, n.what), link: n.link, at: now });
+    await notificationsRepo.add(s, { kind: "posts_planned", memberId: m.id, text: plannedText(BRAND.name, n.count, n.what), link: n.link, at: now });
     sent++;
   }
   return sent;
@@ -292,7 +293,7 @@ export async function plannedInApp(s: ScopedTx, n: { count: number; what: string
 
 async function tellPlanned(d: PlanDeps, ref: PlanRef, n: { count: number; what: string; link: string }): Promise<void> {
   if (n.count < 1 || !d.notifier) return;
-  await d.notifier.notify(ref.workspaceId, { kind: "posts_planned", count: n.count, what: n.what, by: "ContentBee", link: n.link, exceptMemberId: ref.memberId }).catch(() => {});
+  await d.notifier.notify(ref.workspaceId, { kind: "posts_planned", count: n.count, what: n.what, by: BRAND.name, link: n.link, exceptMemberId: ref.memberId }).catch(() => {});
 }
 
 /* ---------- the week ---------- */
@@ -431,8 +432,8 @@ export async function planWeekRun(d: PlanDeps, ref: PlanRef, date: string, progr
     const count = countText(rows.length, { one: "post", other: "posts" });
     // (A9 follow-up) the week's date as the workspace writes dates (its language and region), never ISO
     const week = ctx.l.fmtShort(ctx.first);
-    const text = ref.auto ? `Planned by ContentBee automatically after the weekly research: ${count} for the week of ${week}${how}` : `Planned ${count} for the week of ${week}${how}`;
-    await auditRepo.append(s, { actorMemberId: null, actorLabel: "ContentBee", via: "ai", action: ref.auto ? "posts.auto_planned" : "posts.planned", detail: { what: text } });
+    const text = ref.auto ? `Planned by ${BRAND.name} automatically after the weekly research: ${count} for the week of ${week}${how}` : `Planned ${count} for the week of ${week}${how}`;
+    await auditRepo.append(s, { actorMemberId: null, actorLabel: BRAND.name, via: "ai", action: ref.auto ? "posts.auto_planned" : "posts.planned", detail: { what: text } });
     await plannedInApp(s, { count: rows.length, what, link, exceptMemberId: ref.memberId }, now);
     return rows;
   });
@@ -541,7 +542,7 @@ export async function fillRun(d: PlanDeps, ref: PlanRef, campaignId: string, pro
   const what = `for the campaign “${c.name}”`;
   const made = await withWorkspace(d.db, ref.workspaceId, async (s) => {
     const rows = await insertIdeas(s, { tz: l.tz, captionLanguages: l.captionLanguages, now }, specs, ref.memberId);
-    await auditRepo.append(s, { actorMemberId: null, actorLabel: "ContentBee", via: "ai", action: "campaign.filled", targetType: "campaign", targetId: c.id, detail: { what: `Drafted ${countText(rows.length, { one: "post", other: "posts" })} for “${c.name}”${r.by === "ai" ? " with the AI" : ""}` } });
+    await auditRepo.append(s, { actorMemberId: null, actorLabel: BRAND.name, via: "ai", action: "campaign.filled", targetType: "campaign", targetId: c.id, detail: { what: `Drafted ${countText(rows.length, { one: "post", other: "posts" })} for “${c.name}”${r.by === "ai" ? " with the AI" : ""}` } });
     await plannedInApp(s, { count: rows.length, what, link: `/app/campaigns/${c.id}`, exceptMemberId: ref.memberId }, now);
     return rows;
   });

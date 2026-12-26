@@ -1,6 +1,7 @@
 /* Runs one job in the browser (service worker side): downloads its media from ContentBee's API with the device token,
    opens a minimised window (or a background tab) on the platform's own page, injects the driver runner, runs the
    driver step by step (each step may open the next page of the same platform), then closes what it opened. */
+import { BRAND } from "@contentbee/shared/brand";
 import { BROWSER_PLATFORMS, isPlatformUrl, PACE, type AccountsData, type BrowserPlatform, type Job } from "@contentbee/shared/rules/browser-protocol";
 import { pageGap } from "@contentbee/shared/rules/trends";
 import type { StepResult } from "./drivers/common";
@@ -48,7 +49,7 @@ export function createExecutor(d: ExecutorDeps) {
       try {
         media = await download(d, b.media, ctx.signal);
       } catch {
-        return { ok: false, code: "upload_failed", message: "The photos or video couldn't be downloaded from ContentBee. Nothing was posted.", stage: "before_submit" };
+        return { ok: false, code: "upload_failed", message: `The photos or video couldn't be downloaded from ${BRAND.name}. Nothing was posted.`, stage: "before_submit" };
       }
     }
 

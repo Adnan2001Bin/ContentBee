@@ -49,7 +49,7 @@ test("a missed browser post: Skip from the post sheet keeps it as a draft", asyn
   await apiCall(page, "DELETE", `/v1/posts/${p.id}`);
 });
 
-test("Approval mode: ContentBee writes the idea ahead of time and it waits on the Approvals page as a finished post", async ({ page }) => {
+test("Approval mode: TrendBerry writes the idea ahead of time and it waits on the Approvals page as a finished post", async ({ page }) => {
   await logIn(page, OWNER);
   const p = await newPost(page, `Written ahead ${Date.now().toString(36)}`);
   expect((await knob(page, "/v1/test/prewrite", { postId: p.id, title: p.title })).ok()).toBe(true);
@@ -59,6 +59,6 @@ test("Approval mode: ContentBee writes the idea ahead of time and it waits on th
   await page.goto(`/app/approvals?post=${p.id}`);
   await expect(page.getByText(p.title).first()).toBeVisible({ timeout: 15_000 });
   const audit = await apiCall(page, "GET", "/v1/audit");
-  expect(JSON.stringify(audit.body)).toContain(`ContentBee wrote “${p.title}” ahead of time and sent it for approval`);
+  expect(JSON.stringify(audit.body)).toContain(`TrendBerry wrote “${p.title}” ahead of time and sent it for approval`);
   await apiCall(page, "DELETE", `/v1/posts/${p.id}`);
 });

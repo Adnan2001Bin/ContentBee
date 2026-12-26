@@ -94,7 +94,7 @@ test("a software business: plans with a trial link, a first week without a shop'
   await main.getByRole("button", { name: "Skip for now" }).click();
   await expect(page.getByRole("heading", { level: 1, name: "Approve posts from your phone" })).toBeVisible();
   await main.getByRole("button", { name: "Skip for now" }).click();
-  await expect(page.getByRole("heading", { level: 1, name: "How much should ContentBee do alone?" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: "How much should TrendBerry do alone?" })).toBeVisible();
   await next.click();
   await expect(page.getByRole("heading", { level: 1, name: "Your first week is ready" })).toBeVisible({ timeout: 20_000 });
   // the planner's own topics; a shop's ("Back in stock this week", which the fake AI proposes on purpose) never gets in

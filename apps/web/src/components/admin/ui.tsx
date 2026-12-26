@@ -172,9 +172,9 @@ export function FilterChips<T extends string>({ label, value, options, onChange 
           aria-pressed={value === o.value}
           onClick={() => onChange(o.value)}
           className={cn(
-            "inline-flex h-8 items-center gap-1.5 rounded-full border pr-1.5 pl-3 text-[13px] font-medium transition-colors outline-none focus-visible:shadow-glow",
+            "inline-flex h-8 items-center gap-1.5 rounded-full border pr-1.5 pl-3 text-[13px] font-medium transition-colors outline-none focus-visible:shadow-focus",
             o.n === undefined && "pr-3",
-            value === o.value ? "border-brand-600 bg-brand-tint text-brand-text" : "border-line bg-surface text-ink-2 hover:border-line-strong"
+            value === o.value ? "border-brand-strong bg-brand-tint text-brand-text" : "border-line bg-surface text-ink-2 hover:border-line-strong"
           )}
         >
           {o.label}

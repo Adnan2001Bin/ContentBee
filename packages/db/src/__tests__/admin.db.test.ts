@@ -28,7 +28,7 @@ describe("admin CLI helpers (no database)", () => {
   });
   it("reads the key of an otpauth link (base32)", () => {
     expect(base32Decode("GEZDGNBVGY3TQOJQ").toString("ascii")).toBe("1234567890");
-    const uri = "otpauth://totp/ContentBee:a%40b.c?secret=GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ&issuer=ContentBee";
+    const uri = "otpauth://totp/TrendBerry:a%40b.c?secret=GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ&issuer=TrendBerry";
     expect(totpFromUri(uri, 59_000)).toBe(totpCode(Buffer.from("12345678901234567890", "ascii"), 59_000));
   });
 });

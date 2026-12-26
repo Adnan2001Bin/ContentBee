@@ -2,6 +2,7 @@
    Every function runs inside the caller's workspace; the route already checked the role. */
 import { billingRepo, membersRepo, telegramRepo, withWorkspace, workspacesRepo, type ScopedTx } from "@contentbee/db";
 import { uiLanguage } from "@contentbee/ai";
+import { BRAND } from "@contentbee/shared/brand";
 import { chatTexts } from "@contentbee/shared/rules/telegram-chat";
 import { uuidv7 } from "@contentbee/config";
 import { can, roleLabel } from "@contentbee/shared/rules/roles";
@@ -85,9 +86,10 @@ async function sendInvite(deps: ServiceDeps, ctx: WorkspaceCtx, email: string, r
   await deps.email.send({
     kind: "invite",
     to: email,
-    subject: `${ctx.member.label} invited you to ${where} on ContentBee`,
-    text: `${ctx.member.label} invited you to join ${where} on ContentBee as ${roleLabel(role)}.\n\nOpen this link within ${INVITE_DAYS} days to join:\n\n${link}\n\nAlready have a ContentBee account? Log in from the same link.`,
+    subject: `${ctx.member.label} invited you to ${where} on ${BRAND.name}`,
+    text: `${ctx.member.label} invited you to join ${where} on ${BRAND.name} as ${roleLabel(role)}.\n\nOpen this link within ${INVITE_DAYS} days to join:\n\n${link}\n\nAlready have a ${BRAND.name} account? Log in from the same link.`,
     link,
+    button: "Accept the invite",
   });
 }
 

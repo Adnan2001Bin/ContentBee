@@ -159,7 +159,7 @@ describe("B11a billing on the mock API", () => {
     await waitFor(() => expect(screen.getByText("Active · paid")).toBeInTheDocument());
   });
 
-  describe("(AD2) what ContentBee staff changed", () => {
+  describe("(AD2) what TrendBerry staff changed", () => {
     beforeEach(() => {
       adminDb().twoFactor = { enabled: true, verified: true, backupCodes: [] };
     });

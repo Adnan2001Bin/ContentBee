@@ -122,7 +122,7 @@ export function HashtagInput({ tags, onChange, advised, platform, disabled }: { 
         <span id="tags-label">Hashtags</span>
         <span className="text-xs font-medium text-muted-foreground">{tags.length} of {advised} advised for {platform}</span>
       </div>
-      <div className="flex min-h-11 flex-wrap items-center gap-1.5 rounded-md border border-line-strong bg-surface px-2 py-1.5 focus-within:border-ink focus-within:shadow-glow" role="group" aria-labelledby="tags-label">
+      <div className="flex min-h-11 flex-wrap items-center gap-1.5 rounded-md border border-line-strong bg-surface px-2 py-1.5 focus-within:border-ink focus-within:shadow-focus" role="group" aria-labelledby="tags-label">
         {tags.map((t, i) => (
           <span key={t} className="inline-flex h-7 items-center gap-1 rounded-full bg-sunken pr-1 pl-2.5 text-[13px] font-medium">
             {t}

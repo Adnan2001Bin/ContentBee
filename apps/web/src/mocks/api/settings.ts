@@ -1,5 +1,6 @@
 /* Mock API for F12: settings (workspace, region, notifications, danger zone), the team, the signed-in member,
    and agency workspaces (billing: ./billing.ts). */
+import { BRAND } from "@contentbee/shared/brand";
 import { languages } from "@contentbee/shared/markets/languages";
 import { registry } from "@contentbee/shared/platforms/registry";
 import { DEFAULT_QUIET, defaultNotify } from "@contentbee/shared/rules/notify";
@@ -34,7 +35,7 @@ const seats = () => {
 export type WorkspacePatch = Partial<Pick<Workspace, "name" | "color" | "category" | "city" | "website" | "phone" | "hours" | "region" | "languages">>;
 
 /** (AD1) Who "view as customer" shows as: ContentBee support, a Viewer (nothing it does can change the workspace). */
-const viewAsMember = (): Member => ({ ...me(), id: "view-as", name: "ContentBee support", initials: "CB", role: "viewer", telegramLinked: false, invited: false });
+const viewAsMember = (): Member => ({ ...me(), id: "view-as", name: BRAND.support, initials: BRAND.code, role: "viewer", telegramLinked: false, invited: false });
 
 export const sessionApi = {
   /** The signed-in member and their role. (AD1) While staff view the workspace as the customer: ContentBee support, as

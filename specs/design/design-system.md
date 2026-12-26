@@ -1,12 +1,43 @@
-# ContentBee design system (F2)
+# TrendBerry design system (F2, colours and logo from BR1)
 
-The source of truth for tokens and components. The wireframes in `design/wireframes/` use exactly these values
-(`assets/wf.css`); `design/wireframes/components.html` shows every token and component with its states.
-F3 wires the same tokens into Tailwind + shadcn/ui.
+The source of truth for tokens and components, as the web app has them (`apps/web/src/app/globals.css`; every one of
+them is on the page `/dev/components`). The wireframes in `design/wireframes/` are the history of F2: they still have
+the product's first name and its honey colours.
 
-Direction and reasons: [design-plan.md](design-plan.md) (approved 2026-12-07). Short version: a calm, capable
-marketing teammate. Warm paper surfaces, one confident brand colour, bold display type, soft layered cards, and motion
-that explains what happened.
+Direction and reasons: [design-plan.md](design-plan.md) (approved 2026-12-07; its colours were replaced by BR1). Short
+version: a calm, capable marketing teammate. Light sea-mist surfaces, one confident brand colour, one warm accent, bold
+display type, soft layered cards, and motion that explains what happened.
+
+---
+
+## 0. Brand and logo (BR1, 2026-12-26)
+
+**One config.** Everything customers read or see as "us" is in `packages/shared/src/brand.ts` (`BRAND`): the name, the
+tagline "Plan • Create • Grow", the line "your AI social media assistant", the domain, the email sender and support
+address, the extension's name, the letters in front of short codes (`TB-…`), the brand colours and the logo files. The web
+app, the emails, Telegram, the extension, the reports and the AI prompts read it. **To rename the product**: change this
+file, the logo files, the extension's `README.md`, `STORE.md` and `PRIVACY.md`, the link preview's `opengraph-image.alt.txt`, and the
+colours in `globals.css` and `lib/brand.ts` (the two tests below say what was forgotten).
+Two tests guard it: `apps/web/src/__tests__/brand-guard.test.ts` (the old name in no text for a customer, the new one
+written only in the config) and `apps/web/src/lib/__tests__/theme.test.ts` (tokens = config, contrast). `e2e/qa.spec.ts` checks
+every page in both themes.
+
+**Not renamed** (nobody outside reads them): the `@contentbee/*` packages, the database and its roles, env and Docker names,
+cookies, storage keys, request headers.
+
+**Logo files** (from the owner's `ref/trendberry-logo/`, which stays untracked):
+
+| File | What | Used for |
+|---|---|---|
+| `apps/web/public/brand/wordmark.svg`, `-dark` | the mark and the name | page headers (34 px high; 28 in the admin area, 40 in the footer) |
+| `…/mark.svg`, `-dark` | the mark alone | phone header of the setup, small places |
+| `…/logo.svg`, `-dark`, `logo-email.png` | the full logo with the tagline | emails, print. The tagline needs 110 px of height to be read, so pages write it as text |
+| `…/app-icon.svg`, `app-icon-192/512.png`, `app-icon-maskable-512.png` | the white mark on a teal tile | installed app (`manifest.ts`), the bot's picture in the previews |
+| `apps/web/src/app/{favicon.ico,icon.svg,apple-icon.png,opengraph-image.png}` | simplified mark, app icon, link preview | browser tabs, phones, shared links |
+| `apps/extension/assets/icon.svg` | the simplified mark (fewer, larger berries) | extension icons 16–128 px |
+
+`-dark` files are for dark backgrounds. In the app use `<Logo />` (`components/ui/misc.tsx`): it picks the right file. Keep
+free space of at least a berry's width around the logo; never recolour, tilt or stretch it.
 
 ---
 
@@ -16,44 +47,57 @@ that explains what happened.
 The brand colour is **one token**, `brand-base`. Everything else is generated from it, so changing the brand later is a
 one-line change (decision 2026-12-07).
 
-| Token | Rule | Default (honey `#F5A300`) |
+| Token | Rule | Default ("Harbour Teal", `#0E6B6B`) |
 |---|---|---|
-| `brand-50` | base mixed 92% with white | `#FFF8E6` |
-| `brand-100` | 78% white | `#FFEDBF` |
-| `brand-200` | 58% white | `#FFDD85` |
-| `brand-300` | 36% white | `#FFC94A` |
-| `brand-400` | 16% white | `#FFB71F` |
-| `brand-500` | the base | `#F5A300` |
-| `brand-600` | 15% black | `#D48A00` |
-| `brand-700` | 33% black | `#A86A00` |
-| `brand-800` | 52% black | `#7A4D00` |
-| `brand-900` | 70% black | `#4D3000` |
-| `brand-on` | ink `#1A1712` or white, whichever contrasts more with 500 | `#1A1712` |
+| `brand-50` | base mixed 92% with white | `#E9F4F3` |
+| `brand-100` | 78% white | `#D3EAE7` |
+| `brand-200` | 58% white | `#A5D8D2` |
+| `brand-300` | 36% white | `#5CC2B8` (the primary on dark pages) |
+| `brand-400` | 16% white | `#17A3A0` (the logo's second leaf) |
+| `brand-500` | the base | `#0E6B6B` |
+| `brand-600` | 15% black | `#0B5757` |
+| `brand-700` | 33% black | `#094646` |
+| `brand-800` | 52% black | `#073636` |
+| `brand-900` | 70% black | `#052626` |
 
-The honey scale is hand-tuned (the values above); any other base uses the mixing rule.
+The teal scale is hand-tuned (the values above); any other base uses the mixing rule.
 
-Aliases used by components: `brand` (primary fill: 500 light / 400 dark), `brand-text` (brand-coloured small text:
-800 light / 300 dark), `brand-tint` (50 light / 14% alpha dark), `brand-tint-2` (100 light / 22% alpha dark).
+Teal is dark, so **a light page fills with step 500 and a dark page with step 300**. Components never pick a numbered step
+for something that shows on both; they use these names:
 
-**Guard rails** (the wireframe toolbar warns about these; the F3 settings screen must too):
-- `brand-on` on `brand-500` must reach 4.5:1.
+| Name | Light | Dark | Used for |
+|---|---|---|---|
+| `brand` | 500 | 300 | primary buttons, switches, counts, progress, first chart colour |
+| `brand-on` | ink `#142629` or white, whichever reads better on 500 (white, 6.3:1) | the same on 300 (ink, 7.4:1) | text on `brand` |
+| `brand-hover` | 600 | 200 | a primary button under the pointer |
+| `brand-strong` | 600 | 300 | borders of a chosen item, icons, chart marks |
+| `brand-text` | the lightest of 600–800 that reaches 4.5:1 on `brand-100` (600) | 300 | links, small brand-coloured text |
+| `brand-tint`, `brand-tint-2` | 50, 100 | 12%, 18% of 300 | chosen rows, soft badges |
+
+**The accent** is `spark`, the orange arrow of the logo: `#F29E4C`, tint `#FDF0E2` (dark: 16%), text on the tint `spark-ink`
+`#8A4708` (dark `#F7B97C`). It means **"waiting for you"** (the In review status) and marks single highlights. Text on solid
+orange is always ink, never white (white reaches only 2.1:1), and orange is never a button colour.
+
+**Guard rails** (the scenario panel warns about these):
+- `brand-on` must reach 4.5:1 on the fill.
 - The hue must stay more than 9° from the status hues (danger 0°, ember 26°, leaf 146°, sky 213°, AI violet 252°),
   so a brand button is never mistaken for a status.
-- Pages never contain a brand hex. They use `brand-*` tokens only.
+- Pages never contain a brand hex. They use `brand-*` and `spark-*` tokens only.
 
 ### 1.2 Neutrals
-| Token | Light | Dark ("night hive") | Use |
+| Token | Light | Dark ("harbour at night") | Use |
 |---|---|---|---|
-| `paper` | `#FBF9F4` | `#0E0D0B` | page background |
-| `surface` | `#FFFFFF` | `#171511` | cards |
-| `raised` | `#FFFFFF` | `#1F1C17` | popovers, menus |
-| `sunken` | `#F4F1EA` | `#12110E` | wells, KPI tiles, inputs in wells |
-| `line` | `#E9E4D8` | `#2B2720` | borders, dividers |
-| `line-strong` | `#D9D2C2` | `#3A352C` | input borders, ghost buttons |
-| `ink` | `#1A1712` | `#F4F1EA` | main text |
-| `ink-2` | `#4A4539` | `#CFC8B8` | secondary text |
-| `muted` | `#6F695B` | `#A39C8C` | helper text (4.5:1 on paper) |
-| `faint` | `#A59F90` | `#6E685C` | placeholders, disabled |
+| `paper` | `#F4F9F8` | `#0D191B` | page background |
+| `surface` | `#FFFFFF` | `#142427` | cards |
+| `raised` | `#FFFFFF` | `#1B2F32` | popovers, menus |
+| `sunken` | `#E9F1F0` | `#101F21` | wells, KPI tiles, inputs in wells |
+| `line` | `#DAE6E4` | `#22373A` | borders, dividers |
+| `line-strong` | `#BFD0CD` | `#34504F` | input borders, ghost buttons |
+| `ink` | `#142629` | `#E4F0EE` | main text |
+| `ink-2` | `#3A4D50` | `#BDCFCC` | secondary text |
+| `muted` | `#566A6C` | `#9BB0AD` | helper text (at least 4.5:1 on paper, surface and sunken) |
+| `faint` | `#92A3A3` | `#5E7572` | icons and borders of disabled things |
+| `ink-fixed` | `#142629` | `#142629` | words on something that is light in both themes (the dawn bands) |
 
 ### 1.3 Meaning
 | Token | Solid | Tint (light) | Used for |
@@ -69,15 +113,15 @@ Aliases used by components: `brand` (primary fill: 500 light / 400 dark), `brand
 Each has an `-ink` text colour for use on its tint (for example `ok-ink #146B3B`). In dark mode tints become 16–22% alpha
 of the solid colour, and `-ink` colours get lighter.
 
-**Dawn gradient**: `brand-300 → #FF8A5B → #8B6CFF`, only for the landing hero glow, the AI progress and the final CTA band.
-Never behind body text.
+**Dawn gradient**: teal water, a pale sky and an orange sun (`brand-300 → #F6E3C3 → spark`), only for the landing hero glow, the
+AI progress and the final CTA band. Text on it is `ink-fixed` (readable on all of it) and short: never body text.
 
 ### 1.4 Post lifecycle colours
 | Status | Label | Colour |
 |---|---|---|
 | idea | Idea | slate |
 | draft | Draft | faint grey |
-| review | In review (or "Changes requested" in ember) | **brand** |
+| review | In review (or "Changes requested" in ember) | **spark** (orange: a person has to act) |
 | approved | Approved | teal |
 | scheduled | Scheduled | sky |
 | publishing | Publishing | sky + moving stripes |
@@ -144,17 +188,19 @@ The colour shows as a 3 px left edge on post cards and as a dot badge.
 | `sm` | `0 1px 2px …/.05, 0 2px 6px -1px …/.06` | none + 1 px top highlight |
 | `md` | `0 2px 4px …/.04, 0 12px 24px -6px …/.10` | `0 12px 32px -8px rgb(0 0 0/.6)` |
 | `lg` | `0 4px 8px …/.04, 0 32px 64px -16px …/.18` | `0 32px 80px -16px rgb(0 0 0/.7)` |
-| `glow` | `0 0 0 4px brand/22%, 0 8px 24px -6px brand/45%` | same |
+| `glow` | `0 0 0 4px brand/22%, 0 8px 24px -6px brand/45%` (the thing to press now, a chosen plan) | same |
+| `focus` | `0 0 0 2px paper, 0 0 0 4px brand` | same |
 
 Dark mode separates layers with lighter surfaces and an inset 1 px highlight (`rgb(255 255 255/.06)`), not shadows.
-Focus is always the `glow` ring.
+Keyboard focus is always the `focus` ring: solid, with a gap, at least 3:1 on every surface in both themes.
 
 ## 5. Icons and images
 - Lucide icons, 1.75 px stroke, 16/18/20/24 px. Icons always sit next to a text label, except standard icon buttons (which have an `aria-label`).
 - Platform icons come from the platform registry (icon + colour from the manifest). Coming-soon platforms are greyed.
 - Product images are the shop's own photos. The AI never alters the product; the quality gate checks it.
   Wireframes use generated placeholder garments, never real photos.
-- Brand motif: the hexagon (logo mark, loaders, empty-state art, faint honeycomb texture). No mascot.
+- Brand motif: the berry, round dots in rows (`berry-bg`: a faint texture; `BerryLoader`: six berries that pop one after the
+  other, the last one orange; `BerryArt`: the drawing in empty states). No mascot. The first version's hexagons are gone.
 
 ## 6. Motion
 | Token | Duration | Easing | Used for |
@@ -169,7 +215,7 @@ Focus is always the `glow` ring.
 Easings: standard `cubic-bezier(0.2,0,0,1)`, enter `cubic-bezier(0.22,1,0.36,1)`, exit `cubic-bezier(0.4,0,1,1)`
 (exits are ~30% faster than enters), spring `cubic-bezier(.34,1.4,.64,1)` (switch thumb, drop settle).
 
-Signature motions: honey shimmer skeletons (1.6 s); hexagon "AI working" loader; publishing tracker with a pulsing active
+Signature motions: shimmer skeletons (1.6 s); the berry "AI working" loader; publishing tracker with a pulsing active
 step; count-up numbers and drawn sparklines (900 ms, once); approve = row slides out + count ticks down + toast;
 drag = lift and tilt + best-time glow on the grid. Every page has motion notes: off by default; toolbar ◆ Motion shows them as small ◆ pins, and hovering or tapping a pin opens the note.
 `prefers-reduced-motion` turns all of it into instant state changes.
@@ -177,7 +223,7 @@ drag = lift and tilt + best-time glow on the grid. Every page has motion notes: 
 ---
 
 ## 7. Components and states
-`[]` = states that must be designed and built. All interactive components also have hover, focus (glow ring) and disabled.
+`[]` = states that must be designed and built. All interactive components also have hover, focus (the focus ring) and disabled.
 
 ### Shell and navigation
 | Component | Notes | States |
@@ -228,8 +274,8 @@ drag = lift and tilt + best-time glow on the grid. Every page has motion notes: 
 | Modal, drawer (bottom sheet on mobile), popover, tooltip | [open, closing] |
 | Empty state | picture + one sentence + one action |
 | Error state | icon + what happened + what's safe + retry |
-| Skeleton | per component shape, honey shimmer |
-| AI working | hexagon loader + steps [done, active, waiting] |
+| Skeleton | per component shape, soft shimmer |
+| AI working | berry loader + steps [done, active, waiting] |
 
 ### Marketing
 Sticky glass nav, announcement pill, hero product composition (calendar window + phone + floating preview), platform strip
@@ -240,7 +286,7 @@ FAQ accordion, dawn CTA band, footer.
 ---
 
 ## 8. Rules for every page
-1. Brand colour only through `brand-*` tokens. It must work with any base colour and in dark mode.
+1. Brand colour only through `brand-*` tokens (and the accent through `spark-*`). It must work with any base colour and in dark mode.
 2. Platform names, icons, limits and formats come from the platform registry; never hard-coded.
 3. One primary (brand) button per view.
 4. Every page designs default, empty, loading and error states.
@@ -255,7 +301,7 @@ FAQ accordion, dawn CTA band, footer.
 - All tokens live in `apps/web/src/app/globals.css` (Tailwind v4, CSS-first). Raw tokens are CSS variables on `:root` and `.dark`; `@theme inline` maps them to Tailwind names, so components use classes like `bg-brand`, `text-brand-on`, `bg-surface`, `border-line`, `text-ink-2`, `bg-ok-tint text-ok-ink`, `rounded-lg`, `shadow-md`, `ease-spring`.
 - The design-system "muted" text colour is the CSS variable `--muted-text` (Tailwind `text-muted-foreground`), because shadcn uses `--muted` for a background.
 - shadcn variables (`--primary`, `--background`, `--ring`, ...) point at the tokens, so generated components follow the theme.
-- Type styles are utilities: `type-display-xl`, `type-display-l`, `type-h2`, `type-h3`, `type-page-title`, `type-section-title`, `type-card-title`, `type-lead`, `type-body`, `type-small`, `type-micro`, `type-eyebrow`, `type-kpi`; plus `skel` (honey shimmer), `publishing-stripe` and `hex-clip`.
+- Type styles are utilities: `type-display-xl`, `type-display-l`, `type-h2`, `type-h3`, `type-page-title`, `type-section-title`, `type-card-title`, `type-lead`, `type-body`, `type-small`, `type-micro`, `type-eyebrow`, `type-kpi`; plus `skel` (shimmer), `publishing-stripe` and `berry-bg`.
 - Breakpoints: `sm` 640, `md` 761 (sidebar appears; phone bottom bar below), `lg` 1100 (full sidebar; icons only below), `xl` 1280, `2xl` 1440.
 - The brand scale is computed in `apps/web/src/lib/brand.ts` (same rules and guard rails as §1.1). A small inline script in `<head>` applies a saved brand colour before the first paint; the scenario panel and later Settings change it with `applyBrand()`.
 - Fonts: `next/font/google` loads Bricolage Grotesque (`--font-bricolage`) and Inter (`--font-inter`); market packs append script fonts to the stacks.

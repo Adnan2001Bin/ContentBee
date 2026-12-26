@@ -51,7 +51,7 @@ test("the full journey from sign-up to results", async ({ page, isMobile }) => {
   await expect(page.getByRole("heading", { level: 1, name: "Approve posts from your phone" })).toBeVisible();
   await page.getByRole("button", { name: "I've sent the code" }).click();
   await next(page).click();
-  await expect(page.getByRole("heading", { level: 1, name: "How much should ContentBee do alone?" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: "How much should TrendBerry do alone?" })).toBeVisible();
   await next(page).click();
   await expect(page.getByRole("heading", { level: 1, name: "Your first week is ready" })).toBeVisible({ timeout: 15_000 });
   await page.getByRole("link", { name: "Go to my dashboard" }).click();

@@ -113,7 +113,7 @@ test("a software business: from step 1 to its first plan, without a word a shop 
   await main(page).getByRole("button", { name: "Skip for now" }).click();
   await expect(page.getByRole("heading", { level: 1, name: "Approve posts from your phone" })).toBeVisible();
   await main(page).getByRole("button", { name: "Skip for now" }).click();
-  await expect(page.getByRole("heading", { level: 1, name: "How much should ContentBee do alone?" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: "How much should TrendBerry do alone?" })).toBeVisible();
   await next(page).click();
 
   // 7 · First plan: the software's own kinds of post

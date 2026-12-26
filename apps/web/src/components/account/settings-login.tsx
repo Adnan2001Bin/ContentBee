@@ -14,6 +14,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { ErrorState } from "@/components/ui/states";
 import { api } from "@/lib/api";
 import { Section } from "./settings-page";
+import { BRAND } from "@contentbee/shared/brand";
 
 export function LoginTab() {
   const qc = useQueryClient();
@@ -34,7 +35,7 @@ export function LoginTab() {
     onError: (e) => toast.error(e.message),
   });
 
-  const sub = "How you log in to ContentBee. This is about you, not the workspace.";
+  const sub = `How you log in to ${BRAND.name}. This is about you, not the workspace.`;
   if (logins.isError) return <Section title="Your login" sub={sub}><ErrorState title="We couldn't load your login" body="Nothing was changed." onRetry={() => void logins.refetch()} /></Section>;
   if (!logins.data) return <Section title="Your login" sub={sub}><Skeleton className="h-28" /></Section>;
   const l = logins.data;

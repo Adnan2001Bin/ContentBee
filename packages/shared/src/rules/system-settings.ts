@@ -7,6 +7,7 @@ import { markets } from "../markets/registry";
 import type { Language, MarketId, MarketPack, WorkspaceRegion } from "../markets/types";
 import { TRIAL, trialOffer, type TrialOffer, type TrialSettings } from "./billing";
 import { cleanTrialEdit, trialEditProblems, type TrialEdit } from "./plan-edit";
+import { BRAND } from "../brand";
 
 /* ---------- feature switches ---------- */
 
@@ -23,7 +24,7 @@ export const SWITCHES = [
   {
     id: "browser_posting",
     label: "Posting from the customer's browser",
-    description: "Off: nothing goes to any ContentBee extension (posts, comment replies, reading). Due posts wait, then fail with the reason. Customers see that it's switched off on their Accounts page.",
+    description: `Off: nothing goes to any ${BRAND.name} extension (posts, comment replies, reading). Due posts wait, then fail with the reason. Customers see that it's switched off on their Accounts page.`,
     on: true,
     env: "BROWSER_ROUTE_ENABLED",
   },

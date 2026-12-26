@@ -8,6 +8,7 @@ import {
   auditRepo, billingRepo, membersRepo, notificationsRepo, prefsRepo, schema, settingsRepo, withSystem, withWorkspace, workspacesRepo, type Db, type ScopedTx,
 } from "@contentbee/db";
 import type { Notifier } from "@contentbee/engine";
+import { BRAND } from "@contentbee/shared/brand";
 import * as F from "@contentbee/shared/fixtures";
 import {
   accessEnd, billingDay, daysLeft, effectiveLimits, GRACE_DAYS, isUpgrade, nextRenewal, paymentFailedText, priceOf, READ_ONLY_TEXT, readOnlyEnd, readOnlyNoticeText, reminderText, SUPPORT_LABEL, supportText, topupsUsed, trialRefusedText, type Cycle,
@@ -32,7 +33,7 @@ export class BillingError extends Error {
 }
 
 /** Email behind an interface (the API's console or real sender; the worker's console one). */
-export type Mailer = { send(msg: { to: string; subject: string; text: string; link?: string; kind: "billing" }): Promise<void> };
+export type Mailer = { send(msg: { to: string; subject: string; text: string; link?: string; button?: string; kind: "billing" }): Promise<void> };
 export type Log = { info: (o: object, msg?: string) => void; warn: (o: object, msg?: string) => void; error: (o: object, msg?: string) => void };
 
 export type BillingDeps = {
@@ -161,7 +162,7 @@ async function created(d: BillingDeps, s: ScopedTx, ev: SubEvent, cur: billingRe
     const refused = await withSystem(sysDb(d), (sx) => billingRepo.claimedElsewhere(sx, claims, s.workspaceId));
     if (refused) {
       await billingRepo.upsert(s, { planId: x.plan, currency: x.currency, status: "incomplete", cycle: x.cycle, price: null, pendingPrice: null, providerCustomerId: x.customerId, providerSubscriptionId: null, provider: d.provider.id, trialRefused: refused, paymentMethod: cardView(ev.card), billingEmail: cur?.billingEmail ?? ev.email });
-      await auditRepo.append(s, { actorMemberId: null, actorLabel: "ContentBee", via: "system", action: "billing.trial_refused", detail: { what: trialRefusedText(refused), kind: refused } });
+      await auditRepo.append(s, { actorMemberId: null, actorLabel: BRAND.name, via: "system", action: "billing.trial_refused", detail: { what: trialRefusedText(refused), kind: refused } });
       after.cancelNow = x.id;
       return;
     }
@@ -198,8 +199,8 @@ async function created(d: BillingDeps, s: ScopedTx, ev: SubEvent, cur: billingRe
   const plan = await billingRepo.plan(s, x.plan);
   const name = plan?.name ?? x.plan;
   const what = x.status === "trialing" ? `Started the free trial (${name}); the first charge is on ${day(x.trialEnd!)}` : w.status === "read_only" ? `Resubscribed to ${name}; everything is back` : `Subscribed to ${name}`;
-  await auditRepo.append(s, { actorMemberId: null, actorLabel: "ContentBee", via: "system", action: "billing.subscribed", detail: { what } });
-  if (w.status === "read_only") after.tell.push({ text: `${what}.`, subject: "Your ContentBee workspace is back", email: true });
+  await auditRepo.append(s, { actorMemberId: null, actorLabel: BRAND.name, via: "system", action: "billing.subscribed", detail: { what } });
+  if (w.status === "read_only") after.tell.push({ text: `${what}.`, subject: `Your ${BRAND.name} workspace is back`, email: true });
 }
 
 async function updated(
@@ -250,24 +251,24 @@ async function updated(
     const auto = Object.entries(modes).filter(([, m]) => m === "autopilot").map(([p]) => p);
     for (const p of auto) await workspacesRepo.setMode(s, p, "approval");
     if (auto.length) {
-      await auditRepo.append(s, { actorMemberId: null, actorLabel: "ContentBee", via: "system", action: "billing.autopilot_off", detail: { what: `Autopilot is part of a bigger plan: ${auto.length} platform${auto.length > 1 ? "s" : ""} went back to Approval mode` } });
+      await auditRepo.append(s, { actorMemberId: null, actorLabel: BRAND.name, via: "system", action: "billing.autopilot_off", detail: { what: `Autopilot is part of a bigger plan: ${auto.length} platform${auto.length > 1 ? "s" : ""} went back to Approval mode` } });
       after.tell.push({ text: "Your plan doesn't include Autopilot, so posts now wait for your approval. Upgrade to turn it back on.", subject: "Autopilot is off on your plan", email: false, label: "See plans" });
     }
   }
   if (pastDue && cur.status !== "past_due") {
     const grace = patch.graceUntil ?? cur.graceUntil ?? new Date(now.getTime() + GRACE_DAYS * 864e5);
-    after.tell.push({ text: paymentFailedText({ amount: money(x.price, x.currency), until: day(grace) }), subject: "Your ContentBee payment didn't go through", email: true, label: "Update your card" });
-    await auditRepo.append(s, { actorMemberId: null, actorLabel: "ContentBee", via: "system", action: "billing.payment_failed", detail: { what: `A charge of ${money(x.price, x.currency)} failed; the card must be updated by ${day(grace)}` } });
+    after.tell.push({ text: paymentFailedText({ amount: money(x.price, x.currency), until: day(grace) }), subject: `Your ${BRAND.name} payment didn't go through`, email: true, label: "Update your card" });
+    await auditRepo.append(s, { actorMemberId: null, actorLabel: BRAND.name, via: "system", action: "billing.payment_failed", detail: { what: `A charge of ${money(x.price, x.currency)} failed; the card must be updated by ${day(grace)}` } });
   }
   if (longer) {
     after.tell.push({ text: supportText.trialExtended(day(x.trialEnd!)), subject: "Your free trial is longer", email: true });
     await auditRepo.append(s, { actorMemberId: null, actorLabel: SUPPORT_LABEL, via: "system", action: "billing.trial_extended", detail: { what: `Extended the free trial: it now ends on ${day(x.trialEnd!)}` } });
   }
   if (recovered) after.tell.push({ text: `Payment received, thank you. ${after2.plan.name} is active until ${day(x.periodEnd)}.`, subject: "Payment received", email: true });
-  if (cur.status === "trialing" && x.status === "active") await auditRepo.append(s, { actorMemberId: null, actorLabel: "ContentBee", via: "system", action: "billing.trial_converted", detail: { what: `The free trial ended and ${after2.plan.name} started` } });
-  if (!cur.cancelAt && x.cancelAt) await auditRepo.append(s, { actorMemberId: null, actorLabel: "ContentBee", via: "system", action: "billing.cancel_scheduled", detail: { what: `The plan ends on ${day(x.cancelAt)}` } });
-  if (cur.cancelAt && !x.cancelAt) await auditRepo.append(s, { actorMemberId: null, actorLabel: "ContentBee", via: "system", action: "billing.resumed", detail: { what: "The plan continues (the cancel was undone)" } });
-  if (cur.planId !== x.plan || cur.cycle !== x.cycle) await auditRepo.append(s, { actorMemberId: null, actorLabel: "ContentBee", via: "system", action: "billing.plan_changed", detail: { what: `The plan is now ${after2.plan.name}, paid ${x.cycle === "year" ? "yearly" : "monthly"}` } });
+  if (cur.status === "trialing" && x.status === "active") await auditRepo.append(s, { actorMemberId: null, actorLabel: BRAND.name, via: "system", action: "billing.trial_converted", detail: { what: `The free trial ended and ${after2.plan.name} started` } });
+  if (!cur.cancelAt && x.cancelAt) await auditRepo.append(s, { actorMemberId: null, actorLabel: BRAND.name, via: "system", action: "billing.cancel_scheduled", detail: { what: `The plan ends on ${day(x.cancelAt)}` } });
+  if (cur.cancelAt && !x.cancelAt) await auditRepo.append(s, { actorMemberId: null, actorLabel: BRAND.name, via: "system", action: "billing.resumed", detail: { what: "The plan continues (the cancel was undone)" } });
+  if (cur.planId !== x.plan || cur.cycle !== x.cycle) await auditRepo.append(s, { actorMemberId: null, actorLabel: BRAND.name, via: "system", action: "billing.plan_changed", detail: { what: `The plan is now ${after2.plan.name}, paid ${x.cycle === "year" ? "yearly" : "monthly"}` } });
   if (w.status === "read_only" && (x.status === "active" || x.status === "trialing")) await workspacesRepo.update(s, { status: "active" });
 }
 
@@ -275,7 +276,7 @@ async function canceled(s: ScopedTx, x: SubSnapshot, cur: billingRepo.Subscripti
   if (!cur || cur.providerSubscriptionId !== x.id) return; // a refused trial's subscription, or an old one
   // access ended at the planned end (the trial's or period's), even when the event arrives later
   const until = await markReadOnly(s, w, cur, accessEnd({ status: cur.status, cancelAt: x.cancelAt ? new Date(x.cancelAt) : cur.cancelAt, graceUntil: cur.graceUntil }, now));
-  after.tell.push({ text: readOnlyNoticeText(day(until)), subject: "Your ContentBee plan has ended", email: true, label: "Resubscribe" });
+  after.tell.push({ text: readOnlyNoticeText(day(until)), subject: `Your ${BRAND.name} plan has ended`, email: true, label: "Resubscribe" });
 }
 
 /** The plan ended (cancelled, or unpaid past the grace period): read-only for 30 days from the end of access
@@ -286,7 +287,7 @@ async function markReadOnly(s: ScopedTx, w: workspacesRepo.WorkspaceRow, cur: bi
   const readOnlyUntil = cur.readOnlyUntil ?? readOnlyEnd(readOnlyAt);
   await billingRepo.update(s, { status: "canceled", readOnlyAt, readOnlyUntil, pendingPlanId: null, pendingCycle: null, pendingPrice: null });
   if (w.status === "active") await workspacesRepo.update(s, { status: "read_only" });
-  await auditRepo.append(s, { actorMemberId: null, actorLabel: "ContentBee", via: "system", action: "billing.read_only", detail: { what: READ_ONLY_TEXT } });
+  await auditRepo.append(s, { actorMemberId: null, actorLabel: BRAND.name, via: "system", action: "billing.read_only", detail: { what: READ_ONLY_TEXT } });
   return readOnlyUntil;
 }
 
@@ -318,7 +319,7 @@ async function refunded(d: BillingDeps, s: ScopedTx, r: RefundSnapshot, money: (
   }
   const amount = money(r.amount, r.currency);
   const of = r.amount < inv.amount ? money(inv.amount, inv.currency) : null;
-  after.tell.push({ text: supportText.refunded(amount, of), subject: "Your refund from ContentBee", email: true });
+  after.tell.push({ text: supportText.refunded(amount, of), subject: `Your refund from ${BRAND.name}`, email: true });
   await auditRepo.append(s, { actorMemberId: null, actorLabel: SUPPORT_LABEL, via: "system", action: "billing.refunded", detail: { what: `Refunded ${amount}${of ? ` of ${of}` : ""}${inv.description ? ` (${inv.description})` : ""}` } });
 }
 
@@ -343,7 +344,7 @@ export async function tell(d: BillingDeps, workspaceId: string, t: { text: strin
   });
   await d.events?.emit(workspaceId, { type: "notification.created" }).catch(() => {});
   await d.notifier?.notify(workspaceId, { kind: "billing", text: t.text, link, ...(t.label ? { label: t.label } : {}) }).catch(() => {});
-  if (t.email && d.mailer) for (const to of [...new Set(emails)]) await d.mailer.send({ to, subject: t.subject, text: `${t.text}\n\n${d.appOrigin}${link}`, link: `${d.appOrigin}${link}`, kind: "billing" }).catch(() => {});
+  if (t.email && d.mailer) for (const to of [...new Set(emails)]) await d.mailer.send({ to, subject: t.subject, text: `${t.text}\n\n${d.appOrigin}${link}`, link: `${d.appOrigin}${link}`, button: t.label ?? "Open Billing", kind: "billing" }).catch(() => {});
 }
 
 /* ---------- the hourly sweep (the worker; the Billing page's test tools) ---------- */
@@ -373,7 +374,7 @@ export async function sweep(d: BillingDeps, only?: string): Promise<SweepResult>
     readOnly++;
     // unpaid past the grace period: the provider stops trying too
     if (ended.subId) await d.provider.cancelNow(ended.subId).catch(() => {});
-    await tell(d, workspaceId, { text: readOnlyNoticeText(billingDay(ended.until, ended.region, now)), subject: "Your ContentBee plan has ended", email: true, label: "Resubscribe" });
+    await tell(d, workspaceId, { text: readOnlyNoticeText(billingDay(ended.until, ended.region, now)), subject: `Your ${BRAND.name} plan has ended`, email: true, label: "Resubscribe" });
   }
   return { provider, reminders, readOnly };
 }
@@ -399,7 +400,7 @@ async function remind(d: BillingDeps, workspaceId: string, now: Date): Promise<b
     const really = daysLeft(sub.trialEndsAt, now);
     const region = { locale: w.locale || F.billing.locale, timezone: w.timezone || "UTC" };
     const text = reminderText(really, { plan: plan?.name ?? sub.planId, amount: formatMoney(price, { currency: sub.currency, locale: F.billing.locale }), on: billingDay(sub.trialEndsAt, region, now) });
-    await auditRepo.append(s, { actorMemberId: null, actorLabel: "ContentBee", via: "system", action: "billing.reminder", detail: { what: `Sent the ${due}-day trial reminder`, days: due } });
+    await auditRepo.append(s, { actorMemberId: null, actorLabel: BRAND.name, via: "system", action: "billing.reminder", detail: { what: `Sent the ${due}-day trial reminder`, days: due } });
     return { text, days: really };
   });
   if (!msg) return false;
@@ -692,7 +693,7 @@ export async function devAdvance(d: BillingDeps, workspaceId: string, days: numb
       readOnlyUntil: back(sub.readOnlyUntil),
     });
     await s.tx.update(schema.usageEvents).set({ at: sql`${schema.usageEvents.at} - ${`${ms} milliseconds`}::interval` }).where(and(eq(schema.usageEvents.workspaceId, s.workspaceId), eq(schema.usageEvents.key, billingRepo.POST_KEY)));
-    await auditRepo.append(s, { actorMemberId: null, actorLabel: "ContentBee", via: "system", action: "billing.test_clock", detail: { what: `Test tools: moved billing forward ${days} day${days === 1 ? "" : "s"}` } });
+    await auditRepo.append(s, { actorMemberId: null, actorLabel: BRAND.name, via: "system", action: "billing.test_clock", detail: { what: `Test tools: moved billing forward ${days} day${days === 1 ? "" : "s"}` } });
   });
   const shift = (d.provider as { shift?: (ws: string, ms: number) => Promise<void> }).shift;
   if (shift) await shift.call(d.provider, workspaceId, ms);

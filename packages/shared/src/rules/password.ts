@@ -1,5 +1,6 @@
 /* Password rules (specs/backend/security.md §2): 10+ characters, not a common password, not the email or name.
    The sign-up form shows the same message the API sends, so the two never disagree. */
+import { BRAND } from "../brand";
 
 export const PASSWORD_MIN = 10;
 export const PASSWORD_MAX = 128;
@@ -13,7 +14,7 @@ const COMMON = new Set([
   "a1b2c3d4e5", "aaaaaaaaaa", "abc1234567", "abcd123456", "administrator", "letmein123", "welcome123", "changeme123",
   "football12", "baseball12", "superman12", "princess12", "sunshine12", "trustno1234", "iloveyou123", "monkey1234",
   "dragon1234", "master1234", "starwars12", "computer12", "whatever12", "qazwsxedcrfv", "1q2w3e4r5t6y", "passwordpassword",
-  "contentbee", "contentbee1", "contentbee123",
+  BRAND.slug, `${BRAND.slug}1`, `${BRAND.slug}123`,
 ]);
 
 /** Why a password can't be used, or null when it is fine. */

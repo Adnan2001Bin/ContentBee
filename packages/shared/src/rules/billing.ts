@@ -2,6 +2,7 @@
    pro-rata upgrades, the 80% / 100% notices and the trial reminders. Pure code: the API, the worker, the mock and
    the web all read the same rules. Prices and amounts are in the billing currency (never a hard-coded one). */
 import type { PlanId } from "../types";
+import { BRAND } from "../brand";
 
 /** Features that depend on the plan (DECISIONS 2026-12-24 "Plan cards updated"). Each plan lists its gates in the plan
  *  data (fixtures/billing.ts `gates`, seeded into `plans.gates`): never matched from the feature texts. */
@@ -247,13 +248,13 @@ export function readOnlyNoticeText(until: string): string {
 }
 
 /** (AD2) What the owners are told after ContentBee support changed their billing (the bell, Telegram, email). */
-export const SUPPORT_LABEL = "ContentBee support";
+export const SUPPORT_LABEL = BRAND.support;
 export const supportText = {
-  trialExtended: (on: string) => `ContentBee support extended your free trial. It now ends on ${on}; nothing is charged before then.`,
-  canceled: (on: string) => `ContentBee support cancelled your plan as asked. You can use everything until ${on}.`,
-  resumed: (plan: string) => `ContentBee support kept your plan: ${plan} continues.`,
+  trialExtended: (on: string) => `${BRAND.support} extended your free trial. It now ends on ${on}; nothing is charged before then.`,
+  canceled: (on: string) => `${BRAND.support} cancelled your plan as asked. You can use everything until ${on}.`,
+  resumed: (plan: string) => `${BRAND.support} kept your plan: ${plan} continues.`,
   refunded: (amount: string, of: string | null) => `We refunded ${amount}${of ? ` of ${of}` : ""} to your card. It can take a few days to show on your statement.`,
-  credits: (n: number) => `ContentBee support added ${n} extra post${n === 1 ? "" : "s"} to your workspace. They're used after your plan's posts and carry over.`,
+  credits: (n: number) => `${BRAND.support} added ${n} extra post${n === 1 ? "" : "s"} to your workspace. They're used after your plan's posts and carry over.`,
 };
 
 /** Why a second trial is refused (one per card, per account and per Facebook Page). */

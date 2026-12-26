@@ -6,6 +6,7 @@ import { languages } from "../markets/languages";
 import type { PostPlan } from "./strategy";
 import { planFallbackText } from "./strategy";
 import { imageDesignKind, imageLabel, type PostImage } from "./images";
+import { BRAND } from "../brand";
 
 export type ChatTexts = {
   help: string;
@@ -152,7 +153,7 @@ const EN: ChatTexts = {
   cancelled: "✖️ Cancelled. Nothing changed.",
   openPost: "Open the post",
   created: (title, when, writing) =>
-    writing ? `📝 Added “${title}” for ${when}. The AI is writing it now; it will wait as a draft in ContentBee for you to check and send for approval.` : `📝 Added “${title}” for ${when} as a draft with a simple caption. Check it in ContentBee and send it for approval.`,
+    writing ? `📝 Added “${title}” for ${when}. The AI is writing it now; it will wait as a draft in ${BRAND.name} for you to check and send for approval.` : `📝 Added “${title}” for ${when} as a draft with a simple caption. Check it in ${BRAND.name} and send it for approval.`,
   past: "That time has already passed. Pick a later time.",
   moved: (title, when) => `🕒 Moved “${title}” to ${when}.`,
   keep: (time) => `↩️ Keep ${time}`,
@@ -175,12 +176,12 @@ const EN: ChatTexts = {
     change_time: ({ when }) => `move it to ${when ?? ""}`,
     explain: () => "say why it was planned",
   },
-  howToLink: "👋 Hi! I'm the ContentBee bot. To get your posts here, open ContentBee → Telegram, tap “Link Telegram” and send me the code you see there (it looks like BEE-AB12CD).",
-  badCode: "That code didn't work. Codes last 10 minutes and work once. Get a new one in ContentBee → Telegram.",
+  howToLink: `👋 Hi! I'm the ${BRAND.name} bot. To get your posts here, open ${BRAND.name} → Telegram, tap “Link Telegram” and send me the code you see there (it looks like ${BRAND.code}-AB23CD).`,
+  badCode: `That code didn't work. Codes last 10 minutes and work once. Get a new one in ${BRAND.name} → Telegram.`,
   tooManyCodes: "Too many codes that didn't work. Wait 10 minutes, then get a new code in the app.",
   privateOnly: "I only work in a private chat. Open a chat with me and send your code there.",
   linkedTo: (names) => `You're linked to ${names}. Tap the buttons under a post to approve, reject or change it. To change the last post, just type, e.g. “make it shorter”, “add the price” or “post it at 9 pm”.`,
-  unnamedWorkspace: "your new ContentBee workspace",
+  unnamedWorkspace: `your new ${BRAND.name} workspace`,
   linked: (workspace, who, role) => `✅ Linked to ${workspace} as ${who} (${role}). Posts that need you will arrive here. Tap the buttons under a post to approve, reject or change it. To change the last post, just type, e.g. “make it shorter”, “add the price” or “post it at 9 pm”.`,
   buttonGone: "That button no longer works.",
   notLinked: "This chat isn't linked any more. Link it again in the app.",
@@ -188,7 +189,7 @@ const EN: ChatTexts = {
   alreadyAnswered: "That was already answered.",
   somethingWrong: "Something went wrong. Try again in a moment.",
   failed: "Sorry, I couldn't work on your last message. Nothing changed. Try again in a moment.",
-  unfinished: "Sorry, something went wrong while I was working on your last message. Check the post in ContentBee before you try again.",
+  unfinished: `Sorry, something went wrong while I was working on your last message. Check the post in ${BRAND.name} before you try again.`,
   confirmed: "✅ Confirmed",
   approved: (title, when, platforms) => `👍 Done. “${title}” will publish ${when} on ${platforms}.`,
   approvedDone: "✅ Approved by you",
@@ -238,7 +239,7 @@ const EN: ChatTexts = {
   inLanguage: (name, caption) => `✏️ Here it is in ${name}:\n“${caption}”`,
   ownText: (platforms) => `The text for ${platforms}:`,
   textsCut: "The texts are too long to show here in full. Read them in the app.",
-  writingCaption: (title) => `✍️ “${title}” had no caption yet, so the AI is writing it now. It will wait as a draft in ContentBee.`,
+  writingCaption: (title) => `✍️ “${title}” had no caption yet, so the AI is writing it now. It will wait as a draft in ${BRAND.name}.`,
   fullReport: "Full report",
   noPromise: ["i'll", "i will", "i’ll", "let me", "send me", "send your", "i'm going to", "i’m going to", "i can look", "i can check", "i can send", "i can tell you about sales", "sales", "orders", "revenue", "profit", "income", "conversions"],
   postChoices: (lines) => `Your posts:\n${lines.map((l) => `• ${l}`).join("\n")}`,
@@ -257,7 +258,7 @@ const EN: ChatTexts = {
   listEmpty: (which) => (which === "waiting" ? "Nothing is waiting for approval right now." : "No posts are planned for the coming days."),
   kept: (time) => `🕒 Kept ${time}`,
   movedTo: (time) => `🕒 Moved to ${time}`,
-  unlinked: (workspace) => `🔌 This chat is no longer linked to ${workspace}. Posts won't come here any more. To link it again, open ContentBee → Telegram.`,
+  unlinked: (workspace) => `🔌 This chat is no longer linked to ${workspace}. Posts won't come here any more. To link it again, open ${BRAND.name} → Telegram.`,
   weekPlanned: ({ count, range, platforms }) => {
     const posts = `${count} ${new Intl.PluralRules("en").select(count) === "one" ? "post" : "posts"}`;
     const per = platforms.length ? ` (${new Intl.ListFormat("en", { type: "unit", style: "short" }).format(platforms.map((p) => `${p.count} ${p.name}`))})` : "";

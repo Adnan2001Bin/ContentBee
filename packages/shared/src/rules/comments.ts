@@ -15,6 +15,7 @@ import { bannedHit, findPrices } from "./quality";
 import { announcesOffer, shopWordIn, type SoftwareFacts } from "./facts";
 import { inReadingHours, type TrendPace } from "./trends";
 import { phraseIn, promiseIn } from "./playbook";
+import { BRAND } from "../brand";
 
 /* ---------- which platforms and posts ---------- */
 
@@ -214,17 +215,17 @@ export function replyOutcome(o: { code: string; stage: "before_submit" | "after_
 const en = {
   title: "Comments",
   tab: "Comments",
-  empty: "No new comments on your posts. ContentBee looks at your own recent posts every few hours while your browser is open.",
+  empty: `No new comments on your posts. ${BRAND.name} looks at your own recent posts every few hours while your browser is open.`,
   off: "The comment helper is off. Turn it on in Settings → Trend reading.",
   card: "💬 New comment on “{post}” ({platform}) from {author}:\n“{text}”",
   suggestion: "Suggested reply:",
-  flagged: { spam: "Looks like spam: no reply suggested.", abuse: "Looks abusive: no reply suggested. Hide or report it on {platform} if you want.", cant_answer: "ContentBee can't answer this from what it knows: please reply yourself or edit a reply." },
+  flagged: { spam: "Looks like spam: no reply suggested.", abuse: "Looks abusive: no reply suggested. Hide or report it on {platform} if you want.", cant_answer: `${BRAND.name} can't answer this from what it knows: please reply yourself or edit a reply.` },
   approve: "✅ Approve",
   edit: "✏️ Edit",
   skip: "⏭️ Skip",
   editAsk: "Reply to this message with the reply you want to post under {author}'s comment (one line).",
   approved: "✅ Approved. Your browser will post the reply under {author}'s comment on {platform}.",
-  waitingBrowser: "Approved: it goes out when your browser with the ContentBee extension is open.",
+  waitingBrowser: `Approved: it goes out when your browser with the ${BRAND.name} extension is open.`,
   skipped: "⏭️ Skipped: no reply.",
   replied: "✅ Replied to {author} on {platform}.",
   failed: "⚠️ The reply to {author} on {platform} didn't go out: {reason}",
@@ -243,7 +244,7 @@ const en = {
     open_job: "Your browser is reading now.",
     hours: "Waiting for the reading hours.",
     publish_soon: "A post goes out soon: reading waits until it's out.",
-    offline: "Waiting for your browser with an up-to-date ContentBee extension to be open.",
+    offline: `Waiting for your browser with an up-to-date ${BRAND.name} extension to be open.`,
     gap: "Next look soon (a pause between reads, like a person).",
     limit: "Today's page limit is used up: reading goes on tomorrow.",
     stopped: "Stopped after a checkpoint: resume it above.",

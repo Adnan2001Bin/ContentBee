@@ -13,7 +13,7 @@ async function seriousAxe(page: Page) {
 test.describe("marketing site", () => {
   test("the landing page renders every section", async ({ page }) => {
     await page.goto("/");
-    await expect(page).toHaveTitle("ContentBee · Your AI marketing team");
+    await expect(page).toHaveTitle("TrendBerry · Your AI social media assistant");
     await expect(page.getByRole("heading", { level: 1, name: /Your AI marketing team/ })).toBeVisible();
     for (const name of [
       "Posts for you on",

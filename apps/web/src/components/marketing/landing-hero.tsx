@@ -8,8 +8,9 @@ import { Bubble, InlineKeyboard, MediaBubble, Phone, SystemLine } from "@/compon
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { Chip } from "@/components/ui/misc";
+import { Chip, Logo } from "@/components/ui/misc";
 import { ScoreRing } from "@/components/ui/score-ring";
+import { BRAND } from "@contentbee/shared/brand";
 import { formatDateRange, wallTimeToInstant } from "@contentbee/shared/rules/format";
 import { registry } from "@contentbee/shared/platforms/registry";
 import { ArtPlaceholder, WeekGrid, WinBar, artFor, captionLangs, fmt, isShowcaseEmpty, productById, productImg, useShowcase, weekOf, type Showcase } from "./showcase";
@@ -24,7 +25,7 @@ export function Hero() {
   const platforms = listFormat(registry.enabled().map((p) => p.name));
   return (
     <section className="mk-hero" id="top" aria-labelledby="hero-title">
-      <div className="hex-bg" aria-hidden />
+      <div className="berry-bg" aria-hidden />
       <div className="dawn-glow" aria-hidden />
       <div className="mk-wrap wide relative">
         <Link
@@ -40,7 +41,7 @@ export function Hero() {
           Your AI marketing team. <span className="tone block">You just approve.</span>
         </h1>
         <p className="h-in mx-auto mt-[22px] max-w-[640px] type-lead text-ink-2 max-md:text-lg max-md:leading-7" style={{ ["--i" as string]: 2 }}>
-          Add your products. ContentBee makes the posts. You approve with one tap.
+          Add your products. {BRAND.name} makes the posts. You approve with one tap.
         </p>
         <div className="h-in mt-[34px] flex flex-wrap justify-center gap-3" style={{ ["--i" as string]: 3 }}>
           <Button asChild size="xl" className="max-md:w-full">
@@ -90,7 +91,7 @@ function HeroStage() {
   const ready = q.data && !isShowcaseEmpty(q.data) ? q.data : null;
   return (
     <div className="stage" ref={ref} data-testid="hero-stage" aria-busy={q.isPending}>
-      <div className={cn("stage-in", !ready && "stage-wait")} role="img" aria-label="ContentBee's weekly calendar, a post waiting for approval on Telegram, and the published post">
+      <div className={cn("stage-in", !ready && "stage-wait")} role="img" aria-label={`${BRAND.name}'s weekly calendar, a post waiting for approval on Telegram, and the published post`}>
         {ready ? (
           <StagePieces d={ready} />
         ) : (
@@ -129,10 +130,10 @@ function StagePieces({ d }: { d: Showcase }) {
     <>
       <div className="st-el st-win" style={{ ["--i" as string]: 0 }}>
         <div className="win h-full">
-          <WinBar url="app.contentbee.example/calendar" />
+          <WinBar url={`${BRAND.domain}/app/calendar`} />
           <div className="flex min-h-0 flex-1">
             <div className="flex w-[54px] shrink-0 flex-col items-center gap-1.5 border-r border-line bg-paper py-3" aria-hidden>
-              <span className="hex-clip mb-2 grid h-[26px] w-6 place-items-center bg-brand" />
+              <Logo markOnly className="mb-2 h-[28px]" />
               {[House, CalendarDays, Inbox, Send, ChartColumn, Settings].map((I, i) => (
                 <span key={i} className={cn("relative grid size-[34px] place-items-center rounded-[10px] text-muted-foreground [&_svg]:size-[18px]", i === 1 && "bg-surface text-brand-text shadow-xs ring-1 ring-line")}>
                   <I />
@@ -308,11 +309,11 @@ function DemoDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (o: b
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="w-[min(860px,calc(100vw-32px))] max-w-none sm:max-w-none">
         <DialogHeader>
-          <DialogTitle>ContentBee in 60 seconds</DialogTitle>
+          <DialogTitle>{BRAND.name} in 60 seconds</DialogTitle>
           <DialogDescription className="sr-only">A short demo video (placeholder)</DialogDescription>
         </DialogHeader>
         <div className="video-ph">
-          <div className="hex-bg absolute inset-0 opacity-50" aria-hidden />
+          <div className="berry-bg absolute inset-0 opacity-50" aria-hidden />
           <div className="relative flex flex-col items-center">
             <span className="grid size-[72px] place-items-center rounded-full bg-brand text-brand-on shadow-glow">
               <Play className="size-6" aria-hidden />

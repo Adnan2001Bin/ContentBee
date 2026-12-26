@@ -14,6 +14,7 @@ import { Sheet, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetT
 import { Skeleton } from "@/components/ui/skeleton";
 import { api } from "@/lib/api";
 import { useKind } from "@/lib/kind";
+import { BRAND } from "@contentbee/shared/brand";
 import type { RegionFmt } from "@contentbee/shared/rules/region";
 import type { InsightExplanation, Lesson } from "@contentbee/shared/types";
 
@@ -65,7 +66,7 @@ export function LessonsCard({ lessons, fmt }: { lessons: Lesson[]; fmt: RegionFm
   return (
     <Card pad="lg" role="region" aria-labelledby="lessons-h" className="flex flex-col gap-3">
       <div>
-        <h2 id="lessons-h" className="text-[17px] font-semibold">What ContentBee learned from your team</h2>
+        <h2 id="lessons-h" className="text-[17px] font-semibold">What {BRAND.name} learned from your team</h2>
         <p className="text-sm text-muted-foreground">From your edits of the AI&apos;s captions and the posts you sent back. Undo one and the next plan and captions stop following it.</p>
       </div>
       {lessons.length ? (
@@ -85,7 +86,7 @@ export function LessonsCard({ lessons, fmt }: { lessons: Lesson[]; fmt: RegionFm
           ))}
         </ul>
       ) : (
-        <p className="text-sm text-muted-foreground">Nothing yet. When your team edits the AI&apos;s captions or sends posts back for the same reason twice, ContentBee learns from it here.</p>
+        <p className="text-sm text-muted-foreground">Nothing yet. When your team edits the AI&apos;s captions or sends posts back for the same reason twice, {BRAND.name} learns from it here.</p>
       )}
       <Sheet open={!!shown} onOpenChange={(o) => !o && setOpen(null)}>
         <SheetContent side="right" className="w-full gap-0 p-0 data-[side=right]:sm:max-w-[460px]">

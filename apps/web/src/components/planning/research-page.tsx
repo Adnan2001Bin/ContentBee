@@ -20,7 +20,7 @@ import { Button } from "@/components/ui/button";
 import { Alert } from "@/components/ui/misc";
 import { Sheet, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Skeleton } from "@/components/ui/skeleton";
-import { HexLoader } from "@/components/ui/states";
+import { BerryLoader } from "@/components/ui/states";
 import { api } from "@/lib/api";
 import { qk, useCampaigns, useCan, useRegionFmt, useResearch } from "@/lib/api/hooks";
 import { GuardedButton, useWriteGuard } from "@/components/billing/write-guard";
@@ -147,7 +147,7 @@ export function ResearchPage() {
 
       {running && (
         <section className="mb-6 grid animate-in gap-5 rounded-xl border border-line bg-surface p-6 shadow-sm duration-300 fade-in slide-in-from-top-2 md:grid-cols-[auto_1fr_240px] md:items-center" aria-label="Running research">
-          <HexLoader label="Running research" />
+          <BerryLoader label="Running research" />
           <div>
             <h2 className="type-section-title">Running this week&apos;s research…</h2>
             <AiSteps steps={runSteps} current={step} className="mt-2" />
@@ -173,7 +173,7 @@ export function ResearchPage() {
         </div>
       ) : !r.findings.length ? (
         <section className="flex flex-col items-center gap-2 rounded-xl border border-line bg-surface px-6 py-14 text-center shadow-sm">
-          <svg className="mb-2 h-20 w-24" viewBox="0 0 96 80" aria-hidden><path d="M48 8l20 11.5v23L48 54 28 42.5v-23z" fill="var(--brand-tint-2)" stroke="var(--brand)" strokeWidth="2" /><circle cx="46" cy="29" r="8" fill="none" stroke="var(--ink-2)" strokeWidth="2" /><path d="M52 35l6 6" stroke="var(--ink-2)" strokeWidth="2.4" strokeLinecap="round" /><path d="M24 50l10 6v12l-10 6-10-6V56z" fill="var(--sunken)" stroke="var(--line-strong)" strokeWidth="2" /><path d="M72 50l10 6v12l-10 6-10-6V56z" fill="var(--sunken)" stroke="var(--line-strong)" strokeWidth="2" /></svg>
+          <svg className="mb-2 h-20 w-24" viewBox="0 0 96 80" aria-hidden><circle cx="48" cy="31" r="23" fill="var(--brand-tint-2)" stroke="var(--brand)" strokeWidth="2" /><circle cx="46" cy="29" r="8" fill="none" stroke="var(--ink-2)" strokeWidth="2" /><path d="M52 35l6 6" stroke="var(--ink-2)" strokeWidth="2.4" strokeLinecap="round" /><circle cx="22" cy="63" r="11" fill="var(--sunken)" stroke="var(--line-strong)" strokeWidth="2" /><circle cx="74" cy="63" r="11" fill="var(--sunken)" stroke="var(--line-strong)" strokeWidth="2" /></svg>
           <h2 className="type-section-title">Your first research runs tonight</h2>
           <p className="text-sm text-muted-foreground">{kind.words.research.empty}</p>
           <GuardedButton className="mt-2" onClick={start} disabled={running}><Telescope aria-hidden />Run it now</GuardedButton>

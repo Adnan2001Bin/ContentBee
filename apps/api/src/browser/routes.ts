@@ -6,6 +6,7 @@ import websocket from "@fastify/websocket";
 import { uuidv7 } from "@contentbee/config";
 import { auditRepo, browserRepo, systemRepo, withSystem, withWorkspace, workspacesRepo } from "@contentbee/db";
 import { sha256 } from "@contentbee/engine";
+import { BRAND } from "@contentbee/shared/brand";
 import { normalisePairCode, PairInput, PROTOCOL_VERSION, versionAtLeast } from "@contentbee/shared/rules/browser-protocol";
 import { can } from "@contentbee/shared/rules/roles";
 import type { Role } from "@contentbee/shared/types";
@@ -35,13 +36,13 @@ export async function extensionRoutes(app: FastifyInstance, deps: { services: Se
      *  gets a device and its token (shown to the extension once; only its hash is kept). */
     scope.post(`${EXTENSION_PREFIX}/pair`, { config: { rateLimit: { max: deps.pairLimit ?? PAIR_LIMIT, timeWindow: "10 minutes" } } }, async (req) => {
       const parsed = PairInput.safeParse(req.body);
-      if (!parsed.success) throw new HttpError("invalid", "Type the code from ContentBee and a name for this browser.");
+      if (!parsed.success) throw new HttpError("invalid", `Type the code from ${BRAND.name} and a name for this browser.`);
       const b = parsed.data;
-      if (b.v !== PROTOCOL_VERSION || !versionAtLeast(b.extVersion, deps.minVersion)) throw new HttpError("invalid", `Please update the ContentBee extension (version ${deps.minVersion} or newer).`, { extension: "update_required" });
+      if (b.v !== PROTOCOL_VERSION || !versionAtLeast(b.extVersion, deps.minVersion)) throw new HttpError("invalid", `Please update the ${BRAND.name} extension (version ${deps.minVersion} or newer).`, { extension: "update_required" });
       const code = normalisePairCode(b.code);
       const now = d.clock.now();
       const taken = code ? await withSystem(d.db, (s) => browserRepo.takePairCode(s, sha256(code), now)) : null;
-      if (!taken) throw new HttpError("invalid", "That code didn't work. A code lasts 10 minutes and works once: show a new one in ContentBee (Settings → Accounts).", { code: "invalid" });
+      if (!taken) throw new HttpError("invalid", `That code didn't work. A code lasts 10 minutes and works once: show a new one in ${BRAND.name} (Settings → Accounts).`, { code: "invalid" });
       const member = await withSystem(d.db, (s) => browserRepo.memberOf(s, taken.workspaceId, taken.memberId));
       if (!member || member.status !== "active" || !can(member.role as Role, "manage")) throw new HttpError("permission_denied", "The person who made this code can't connect browsers any more.");
 
@@ -71,7 +72,7 @@ export async function extensionRoutes(app: FastifyInstance, deps: { services: Se
       const t = bearer(req);
       const now = d.clock.now();
       const device = t ? await withSystem(d.db, (s) => browserRepo.deviceByToken(s, sha256(t), now, PREV_TOKEN_GRACE_MS)) : null;
-      if (!device) throw new HttpError("unauthenticated", "This browser isn't connected to ContentBee.");
+      if (!device) throw new HttpError("unauthenticated", `This browser isn't connected to ${BRAND.name}.`);
       const link = req.params.token;
       if (!/^[A-Za-z0-9_-]{20,100}$/.test(link)) throw new HttpError("not_found", "This link has expired.");
       const hit = await withSystem(d.db, (s) => systemRepo.mediaLinkByTokenHash(s, sha256(link), now));

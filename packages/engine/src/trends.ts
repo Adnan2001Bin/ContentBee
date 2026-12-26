@@ -10,6 +10,7 @@
    in the gateway, publishing first), a random gap between jobs, reading hours, a daily page limit per platform, no read
    close to a post's time, and a stop that holds until the owner presses Resume. */
 import { accountsRepo, auditRepo, browserRepo, notificationsRepo, postsRepo, trendsRepo, withSystem, withWorkspace, workspacesRepo, type ScopedTx } from "@contentbee/db";
+import { BRAND } from "@contentbee/shared/brand";
 import { registry } from "@contentbee/shared/platforms/registry";
 import type { PlatformId } from "@contentbee/shared/platforms/types";
 import { COMMENTS_MIN_VERSION, INSIGHTS_MIN_VERSION, parseResult, TRENDS_MIN_VERSION, versionAtLeast, type JobBody } from "@contentbee/shared/rules/browser-protocol";
@@ -245,7 +246,7 @@ export async function trendAnswer(e: Engine, job: browserRepo.JobRow): Promise<{
       const w = await workspacesRepo.getCurrent(s);
       const text = own ? insightsStopNoticeText(body.platform, w?.defaultLanguage) : comments ? commentsStopNoticeText(body.platform, w?.defaultLanguage) : stopNoticeText(body.platform, w?.defaultLanguage);
       await notificationsRepo.add(s, { kind: TREND_NOTICE_KIND, text, link: "/app/settings?tab=trends", at: now });
-      await auditRepo.append(s, { actorMemberId: null, actorLabel: "ContentBee", via: "system", action: TREND_STOP_ACTION, targetType: "browser_job", targetId: job.id, detail: { what: `Stopped reading ${own ? "insights" : comments ? "comments" : "trends"} on ${pname(body.platform)}: the page showed ${job.errorCode} (${(job.errorMessage ?? "").slice(0, 120)})` } });
+      await auditRepo.append(s, { actorMemberId: null, actorLabel: BRAND.name, via: "system", action: TREND_STOP_ACTION, targetType: "browser_job", targetId: job.id, detail: { what: `Stopped reading ${own ? "insights" : comments ? "comments" : "trends"} on ${pname(body.platform)}: the page showed ${job.errorCode} (${(job.errorMessage ?? "").slice(0, 120)})` } });
       out.events.push({ type: "notification.created" });
       out.notices.push({ kind: "trends_stopped", platform: body.platform, code: job.errorCode!, ...(own ? { what: "insights" as const } : comments ? { what: "comments" as const } : {}) });
       return { stored: 0, stopped: true };

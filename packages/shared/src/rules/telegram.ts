@@ -1,6 +1,7 @@
 /* The Telegram bot's rules, shared by the mock simulator and the real bot (B9): the buttons under a post, the reject
    reasons, the times "Change time" offers, link codes, and the rule-based reading of a typed instruction (AI in
    Phase 4, behind the same function). */
+import { BRAND } from "../brand";
 import { businessKinds } from "../fixtures/business-kinds";
 import { languages } from "../markets/languages";
 import type { LanguageCode } from "../markets/types";
@@ -105,17 +106,20 @@ export function timeOptions(nowWall: WallTime, scheduledAt: WallTime | null, lab
 const CODE_CHARS = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
 export const LINK_CODE_MINUTES = 10;
 
-/** "BEE-" and 6 characters (31^6 ≈ 900 million; single use, 10 minutes, tries are limited). `random` gives bytes. */
+/** The brand's two letters, a dash and 6 characters ("TB-AB23CD"; 31^6 ≈ 900 million; single use, 10 minutes, tries are
+ *  limited). `random` gives bytes. */
 export function newLinkCode(random: (n: number) => Uint8Array): string {
   const bytes = random(6);
-  return `BEE-${[...bytes].map((b) => CODE_CHARS[b % CODE_CHARS.length]).join("")}`;
+  return `${BRAND.code}-${[...bytes].map((b) => CODE_CHARS[b % CODE_CHARS.length]).join("")}`;
 }
 
-/** What a person typed or sent with /start, as the stored code is written; null if it can't be a code. */
+/** What a person typed or sent with /start, as the stored code is written; null if it can't be a code. Every chat message
+ *  passes here, so without the dash only the characters codes are made of count ("tbc today" is a message, not a code). */
 export function normalizeLinkCode(text: string): string | null {
-  // "/start BEE-…" is what the deep link (t.me/<bot>?start=BEE-…) sends; "/start@<bot> BEE-…" too in some clients
-  const t = text.trim().toUpperCase().replace(/^\/START(?:@[A-Z0-9_]+)?\s*/, "").replace(/[\s_]/g, "").replace(/^BEE-?/, "BEE-");
-  return /^BEE-[A-Z0-9]{6}$/.test(t) ? t : null;
+  // "/start TB-…" is what the deep link (t.me/<bot>?start=TB-…) sends; "/start@<bot> TB-…" too in some clients
+  const t = text.trim().toUpperCase().replace(/^\/START(?:@[A-Z0-9_]+)?\s*/, "").replace(/[\s_]/g, "");
+  const code = new RegExp(`^${BRAND.code}(?:-[A-Z0-9]{6}|[${CODE_CHARS}]{6})$`).test(t) ? t.slice(-6) : null;
+  return code && `${BRAND.code}-${code}`;
 }
 
 /* ---------- typed instructions ---------- */

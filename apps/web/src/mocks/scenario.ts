@@ -1,6 +1,7 @@
 /* Scenario controls for the demo (dev panel): forced page states, delays and time controls.
    The mock API reads this store; the panel and tests change it. */
 import { create } from "zustand";
+import { BRAND } from "@contentbee/shared/brand";
 import { mockControls } from "@contentbee/shared/platforms/mock/adapter";
 import { registry } from "@contentbee/shared/platforms/registry";
 import { reminderText, waitText } from "@contentbee/shared/rules/browser-route";
@@ -196,7 +197,7 @@ export function expireToken(platform: PlatformId): ScenarioResult {
     }
   }
   addNotification("token_expiring", `${acc.name} needs reconnecting`);
-  addAudit("ContentBee AI", "ai", `Paused ${waiting} posts: ${acc.name} access ended`);
+  addAudit(BRAND.ai, "ai", `Paused ${waiting} posts: ${acc.name} access ended`);
   commit();
   return { ok: true, message: `${acc.name} access ended. ${waiting} posts are waiting.` };
 }

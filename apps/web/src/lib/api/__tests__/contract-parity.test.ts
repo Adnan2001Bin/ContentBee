@@ -180,7 +180,7 @@ describe("mock ↔ contract parity (X1 browser route)", () => {
     await expect(mockApi.browser.setRoute({ route: "browser" })).rejects.toThrow(/I understand/);
     expect(BrowserStatusSchema.parse(await mockApi.browser.setRoute({ route: "browser", understood: true })).route).toBe("browser");
     const c = PairCodeOutSchema.parse(await mockApi.browser.pairCode());
-    expect(c.code).toMatch(/^CB-[A-Z2-9]{4}-[A-Z2-9]{4}$/);
+    expect(c.code).toMatch(/^TB-[A-Z2-9]{4}-[A-Z2-9]{4}$/);
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(Date.now() + 5_000);
     const s1 = BrowserStatusSchema.parse(await mockApi.browser.status());

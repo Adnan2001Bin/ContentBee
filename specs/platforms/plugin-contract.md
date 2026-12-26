@@ -1,6 +1,6 @@
 # Platform plug-in contract
 
-Every social platform is a plug-in with the same shape. The rest of ContentBee (UI, planner, quality gate, queue, analytics) talks only to the **platform registry** and this contract. It never names a platform directly.
+Every social platform is a plug-in with the same shape. The rest of TrendBerry (UI, planner, quality gate, queue, analytics) talks only to the **platform registry** and this contract. It never names a platform directly.
 The diagram is in `docs/architecture.html` §14, "Adding a new platform: the plug-in model".
 
 ## Status per platform
@@ -66,7 +66,7 @@ type PlatformManifest = {
   docsCheckedOn: string;             // date the values were checked against official docs ("" = not checked yet)
   docs?: string[];                   // the official pages the values came from
   // (X1, 2026-12-21) publishing routes this plug-in supports ("api" when missing) and, for the browser route, the
-  // formats the ContentBee extension's drivers can post and the page it starts from (platforms/browser-extension.md)
+  // formats the TrendBerry extension's drivers can post and the page it starts from (platforms/browser-extension.md)
   routes?: ("api" | "browser")[];
   // (R1–R4) trends / insights / comments: what the extension may read there, and answers to comments a person approved.
   // (LI1) notice: connecting an account needs this platform's OWN risk notice accepted first (before that the extension

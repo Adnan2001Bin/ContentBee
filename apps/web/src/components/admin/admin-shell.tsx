@@ -122,7 +122,7 @@ function AdminFrame({ me, children }: { me: AdminMe; children: ReactNode }) {
       </a>
       <aside aria-label="Admin" className="sticky top-0 hidden h-dvh flex-col gap-1 overflow-y-auto border-r border-line bg-paper p-3 md:flex">
         <div className="flex items-center gap-2 px-1.5 pt-1 pb-3">
-          <Logo />
+          <Logo className="h-7" />
           <Badge tone="slate">Admin</Badge>
         </div>
         <nav aria-label="Admin pages" className="flex flex-col gap-0.5">
@@ -146,7 +146,7 @@ function AdminFrame({ me, children }: { me: AdminMe; children: ReactNode }) {
       <div className="flex min-w-0 flex-col">
         <header className="sticky top-0 z-30 border-b border-line bg-paper/95 backdrop-blur md:hidden">
           <div className="flex items-center gap-2 px-4 pt-3">
-            <Logo />
+            <Logo className="h-7" />
             <Badge tone="slate">Admin</Badge>
             <span className="flex-1" />
             <span className="truncate text-xs text-muted-foreground">{me.role.name}</span>

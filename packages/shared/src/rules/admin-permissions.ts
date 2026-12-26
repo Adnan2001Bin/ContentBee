@@ -5,6 +5,7 @@
    editor shows it by itself); Super admin has it at once (its permissions are "all", computed here, never stored). The
    other built-in roles that should have it are listed below and, for databases made before, in that chunk's migration. */
 import { workspaceLabel } from "./initials";
+import { BRAND } from "../brand";
 
 export type PermissionGroupId = "overview" | "users" | "workspaces" | "billing" | "plans" | "ai" | "system" | "settings" | "staff" | "audit" | "privacy";
 
@@ -99,7 +100,7 @@ export const STAFF_2FA_MAX_AGE_MS = 12 * 60 * 60 * 1000;
 /** "View as customer" lasts this long, then it ends by itself. */
 export const VIEW_AS_MINUTES = 30;
 /** The issuer shown in authenticator apps. */
-export const TOTP_ISSUER = "ContentBee";
+export const TOTP_ISSUER = BRAND.name;
 
 export const ADMIN_TEXT = {
   notFound: "That endpoint does not exist.",
@@ -109,8 +110,8 @@ export const ADMIN_TEXT = {
   viewAsOff: "You're viewing as the customer: nothing can be changed here.",
   viewAsEnded: "View as customer has ended. Start it again from the admin area.",
   viewAsNotShown: "This isn't part of view as customer (home, calendar and approvals only).",
-  suspendedUser: "This account is suspended. Contact ContentBee support.",
-  suspendedWorkspace: "This workspace is suspended: nothing is published and changes are off. Contact ContentBee support.",
+  suspendedUser: `This account is suspended. Contact ${BRAND.support}.`,
+  suspendedWorkspace: `This workspace is suspended: nothing is published and changes are off. Contact ${BRAND.support}.`,
   reason: "Say why (at least 3 characters). It goes in the admin audit log.",
 } as const;
 

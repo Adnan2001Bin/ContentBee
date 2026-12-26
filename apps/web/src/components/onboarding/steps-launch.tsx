@@ -2,7 +2,7 @@
 /* Onboarding steps 4–7: connect accounts (official login, mock; (LI1) or through the person's own browser where a
    platform has no official login), Telegram, posting mode, first plan. */
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { CalendarDays, Check, Copy, Hand, LayoutDashboard, Link2, Play, Rocket, Send, Sparkles } from "lucide-react";
+import { CalendarDays, Check, Copy, Hand, LayoutDashboard, Link2, Play, Rocket, Send } from "lucide-react";
 import { cn } from "cn";
 import Link from "next/link";
 import { useEffect, useState } from "react";
@@ -13,9 +13,10 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Segmented } from "@/components/ui/segmented";
 import { Skeleton } from "@/components/ui/skeleton";
-import { ErrorState, HexLoader } from "@/components/ui/states";
+import { ErrorState, BerryLoader } from "@/components/ui/states";
 import { api } from "@/lib/api";
 import { useMe } from "@/lib/api/hooks";
+import { BRAND } from "@contentbee/shared/brand";
 import { businessKind } from "@contentbee/shared/rules/business-kind";
 import { addDays } from "@contentbee/shared/rules/region";
 import { planNote } from "@contentbee/shared/rules/strategy";
@@ -136,12 +137,12 @@ function qrSvg(seed: number) {
   const rnd = () => (r = (r * 9301 + 49297) % 233280) / 233280;
   let rects = "";
   const finder = (x: number, y: number) =>
-    `<rect x="${x * cell}" y="${y * cell}" width="${7 * cell}" height="${7 * cell}" fill="#1A1712"/><rect x="${(x + 1) * cell}" y="${(y + 1) * cell}" width="${5 * cell}" height="${5 * cell}" fill="#fff"/><rect x="${(x + 2) * cell}" y="${(y + 2) * cell}" width="${3 * cell}" height="${3 * cell}" fill="#1A1712"/>`;
+    `<rect x="${x * cell}" y="${y * cell}" width="${7 * cell}" height="${7 * cell}" fill="${BRAND.colors.ink}"/><rect x="${(x + 1) * cell}" y="${(y + 1) * cell}" width="${5 * cell}" height="${5 * cell}" fill="#fff"/><rect x="${(x + 2) * cell}" y="${(y + 2) * cell}" width="${3 * cell}" height="${3 * cell}" fill="${BRAND.colors.ink}"/>`;
   for (let y = 0; y < n; y++)
     for (let x = 0; x < n; x++) {
       const inF = (x < 8 && y < 8) || (x > n - 9 && y < 8) || (x < 8 && y > n - 9);
       const mid = x > 9 && x < 15 && y > 9 && y < 15;
-      if (!inF && !mid && rnd() > 0.52) rects += `<rect x="${x * cell}" y="${y * cell}" width="${cell}" height="${cell}" fill="#1A1712"/>`;
+      if (!inF && !mid && rnd() > 0.52) rects += `<rect x="${x * cell}" y="${y * cell}" width="${cell}" height="${cell}" fill="${BRAND.colors.ink}"/>`;
     }
   return `data:image/svg+xml;utf8,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${n * cell} ${n * cell}" shape-rendering="crispEdges"><rect width="100%" height="100%" fill="#fff"/>${rects}${finder(0, 0)}${finder(n - 7, 0)}${finder(0, n - 7)}</svg>`)}`;
 }
@@ -190,15 +191,16 @@ export function StepTelegram() {
         <div className="flex flex-col items-center gap-3">
           <div className="relative w-[200px] rounded-lg border border-line bg-white p-3.5 shadow-sm md:w-[220px]">
             {/* eslint-disable-next-line @next/next/no-img-element -- generated QR picture (demo) */}
-            <img src={qrSvg(seed)} alt="QR code that opens the ContentBee bot in Telegram" className="h-auto w-full" />
-            <span aria-hidden className="hex-clip absolute top-1/2 left-1/2 grid h-11 w-10 -translate-1/2 place-items-center bg-brand text-brand-on"><Sparkles className="size-4" /></span>
+            <img src={qrSvg(seed)} alt={`QR code that opens the ${BRAND.name} bot in Telegram`} className="h-auto w-full" />
+            {/* eslint-disable-next-line @next/next/no-img-element -- a small SVG; there is nothing to optimise */}
+            <img src={BRAND.logo.app} alt="" width={44} height={44} className="absolute top-1/2 left-1/2 size-11 -translate-1/2 rounded-md" />
           </div>
           <span className="type-micro text-muted-foreground">Scan with your phone camera</span>
         </div>
         )}
         <div className="flex flex-col gap-4">
           <ol className="flex flex-col gap-2.5 text-sm">
-            {["Scan the code, or tap Open Telegram on this phone.", "Press Start in the ContentBee chat.", "If asked, send this one-time code:"].map((t, i) => (
+            {["Scan the code, or tap Open Telegram on this phone.", `Press Start in the ${BRAND.name} chat.`, "If asked, send this one-time code:"].map((t, i) => (
               <li key={t} className="flex items-start gap-2.5">
                 <span aria-hidden className="grid size-[22px] shrink-0 place-items-center rounded-full bg-sunken text-xs font-bold">{i + 1}</span>
                 {t}
@@ -229,7 +231,7 @@ export function StepTelegram() {
                   <div className="type-micro text-muted-foreground">{who?.name} · approvals and daily reports go here</div>
                 </div>
               </div>
-              <div className="mt-3 rounded-[12px_12px_12px_4px] bg-surface px-3 py-2 text-[13px]">🐝 Hi {first}! I&apos;m your ContentBee assistant. I&apos;ll send each new post here for your OK.</div>
+              <div className="mt-3 rounded-[12px_12px_12px_4px] bg-surface px-3 py-2 text-[13px]">👋 Hi {first}! I&apos;m your {BRAND.name} assistant. I&apos;ll send each new post here for your OK.</div>
             </div>
           ) : (
             <>
@@ -276,7 +278,7 @@ export function StepMode() {
   ];
   return (
     <>
-      <StepHead step={6} name="Mode" title="How much should ContentBee do alone?" lead="You can change this any time." />
+      <StepHead step={6} name="Mode" title={`How much should ${BRAND.name} do alone?`} lead="You can change this any time." />
       <div className="grid gap-3.5 md:grid-cols-2" role="radiogroup" aria-label="Posting mode">
         {cards.map((c) => {
           const on = overall === c.mode;
@@ -367,7 +369,7 @@ export function StepPlan({ onDone }: { onDone: () => void }) {
       <div className="relative px-0 pt-6 pb-2 text-center" aria-live="polite">
         <div aria-hidden className="pointer-events-none absolute -top-16 left-1/2 h-80 w-[620px] max-w-full -translate-x-1/2 rounded-full opacity-[.22] blur-[90px] dark:opacity-[.14]" style={{ background: "var(--dawn)" }} />
         <div className="relative">
-          <HexLoader className="mx-auto mt-3 mb-6 scale-[1.35]" label="Making your plan" />
+          <BerryLoader className="mx-auto mt-3 mb-6 scale-[1.35]" label="Making your plan" />
           <span className="type-eyebrow block">Step 7 of 7 · First plan</span>
           <h1 className="type-h2 mt-2">Your first plan is being made</h1>
           <p className="mt-2 text-muted-foreground">About {Math.round((steps.length * STEP_MS) / 1000)} seconds.</p>
@@ -406,7 +408,7 @@ export function StepPlan({ onDone }: { onDone: () => void }) {
         <p className="mt-2 text-muted-foreground">
           {list.length} posts for {fmt.date(days[0], { day: "numeric", month: "short" })} – {fmt.date(days[6], { day: "numeric", month: "short" })}.{" "}
           {/* (A5 re-test) Only say Telegram when it was linked. */}
-          {status === "review" ? (d.telegram ? "Each one comes to you on Telegram a day before it goes out." : "Each one waits for your approval in ContentBee before it goes out.") : "Posts that pass the quality check will go out by themselves."}
+          {status === "review" ? (d.telegram ? "Each one comes to you on Telegram a day before it goes out." : `Each one waits for your approval in ${BRAND.name} before it goes out.`) : "Posts that pass the quality check will go out by themselves."}
         </p>
         {planNote(list) && <p className="mt-1 text-xs text-muted-foreground" data-testid="plan-note">{planNote(list)}</p>}
         <div className="mt-4.5 flex flex-wrap justify-center gap-2.5">
@@ -450,7 +452,7 @@ export function StepPlan({ onDone }: { onDone: () => void }) {
 function MiniPost({ p, status, time }: { p: PlanItem; status: "review" | "scheduled"; time: string }) {
   const src = p.product ? productArt({ id: p.id, color: p.product.color, shape: p.product.shape, tags: [] }) : graphicArt(p.title.split(":")[0]);
   return (
-    <div className={cn("relative flex flex-[0_0_136px] snap-start flex-col overflow-hidden rounded-[10px] border border-line bg-surface shadow-xs md:flex-none", "before:absolute before:inset-x-0 before:top-0 before:h-[3px]", status === "review" ? "before:bg-brand" : "before:bg-info")}>
+    <div className={cn("relative flex flex-[0_0_136px] snap-start flex-col overflow-hidden rounded-[10px] border border-line bg-surface shadow-xs md:flex-none", "before:absolute before:inset-x-0 before:top-0 before:h-[3px]", status === "review" ? "before:bg-spark" : "before:bg-info")}>
       <span className="relative block h-[58px] bg-sunken">
         {/* eslint-disable-next-line @next/next/no-img-element -- generated SVG data URL */}
         <img src={src} alt="" className="size-full object-cover" />

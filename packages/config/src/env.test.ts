@@ -93,11 +93,11 @@ describe("loadConfig", () => {
     const TOKEN = `123456789:${"A".repeat(35)}`; // a placeholder in the token's shape, not a real token
     const SECRET = "s".repeat(32);
     expect(loadConfig(valid).telegram).toBeNull();
-    const c = loadConfig({ ...valid, TELEGRAM_BOT_TOKEN: TOKEN, TELEGRAM_BOT_USERNAME: "@ContentBeeTestBot", TELEGRAM_WEBHOOK_SECRET: SECRET });
-    expect(c.telegram).toEqual({ token: TOKEN, username: "ContentBeeTestBot", webhookSecret: SECRET });
+    const c = loadConfig({ ...valid, TELEGRAM_BOT_TOKEN: TOKEN, TELEGRAM_BOT_USERNAME: "@TrendBerryTestBot", TELEGRAM_WEBHOOK_SECRET: SECRET });
+    expect(c.telegram).toEqual({ token: TOKEN, username: "TrendBerryTestBot", webhookSecret: SECRET });
     expect(() => loadConfig({ ...valid, TELEGRAM_BOT_TOKEN: TOKEN })).toThrow(/all three or none/);
     try {
-      loadConfig({ ...valid, TELEGRAM_BOT_TOKEN: `${TOKEN}!`, TELEGRAM_BOT_USERNAME: "ContentBeeTestBot", TELEGRAM_WEBHOOK_SECRET: SECRET });
+      loadConfig({ ...valid, TELEGRAM_BOT_TOKEN: `${TOKEN}!`, TELEGRAM_BOT_USERNAME: "TrendBerryTestBot", TELEGRAM_WEBHOOK_SECRET: SECRET });
       expect.unreachable();
     } catch (e) {
       expect((e as Error).message).toMatch(/TELEGRAM_BOT_TOKEN/);

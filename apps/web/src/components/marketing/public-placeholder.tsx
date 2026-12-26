@@ -2,13 +2,14 @@ import Link from "next/link";
 import type { ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { Logo } from "@/components/ui/misc";
+import { BRAND } from "@contentbee/shared/brand";
 
 /* F3 placeholder for public pages (landing, pricing, login, sign-up, onboarding). Built for real in F4. */
 export function PublicPlaceholder({ title, lead, chunk = "F4", children }: { title: string; lead: string; chunk?: string; children?: ReactNode }) {
   return (
     <div className="flex min-h-dvh flex-col">
       <header className="flex h-16 items-center justify-between border-b border-line px-6">
-        <Link href="/" aria-label="ContentBee home">
+        <Link href="/" aria-label={`${BRAND.name} home`}>
           <Logo />
         </Link>
         <nav className="flex items-center gap-2">

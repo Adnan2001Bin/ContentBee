@@ -27,7 +27,7 @@ async function show(patch: Partial<BrowserStatus>) {
   return screen.findByRole("region", { name: t.routeTitle });
 }
 
-describe("How ContentBee posts", () => {
+describe("How TrendBerry posts", () => {
   it("only the owner chooses, and nobody can click before the role is known (a click would be lost)", async () => {
     const me = await api.session.me();
     let answer!: (m: typeof me) => void;
@@ -42,7 +42,7 @@ describe("How ContentBee posts", () => {
   });
 
   it("lists only the platform whose notice was accepted, and says its posts always go out from the browser", async () => {
-    const code = vi.spyOn(api.browser, "pairCode").mockResolvedValue({ code: "CB-AAAA-BBBB", expiresAt: "2026-04-06T09:10" });
+    const code = vi.spyOn(api.browser, "pairCode").mockResolvedValue({ code: "TB-AAAA-BBBB", expiresAt: "2026-04-06T09:10" });
     const card = await show({ route: "api", ackAt: null });
     expect(await within(card).findByRole("group", { name: own.name })).toHaveTextContent("Shop Page");
     for (const m of others) expect(within(card).queryByRole("group", { name: m.name })).not.toBeInTheDocument();
@@ -51,11 +51,11 @@ describe("How ContentBee posts", () => {
     expect(within(card).queryByRole("button", { name: t.riskOpen })).not.toBeInTheDocument();
     await user.click(within(card).getByRole("button", { name: t.newCode }));
     expect(code).toHaveBeenCalledTimes(1);
-    expect(await within(card).findByTestId("pair-code")).toHaveTextContent("CB-AAAA-BBBB");
+    expect(await within(card).findByTestId("pair-code")).toHaveTextContent("TB-AAAA-BBBB");
   });
 
   it("on the browser route the general notice comes first: it is offered, and a code asks for it too", async () => {
-    const code = vi.spyOn(api.browser, "pairCode").mockResolvedValue({ code: "CB-AAAA-BBBB", expiresAt: "2026-04-06T09:10" });
+    const code = vi.spyOn(api.browser, "pairCode").mockResolvedValue({ code: "TB-AAAA-BBBB", expiresAt: "2026-04-06T09:10" });
     const card = await show({ route: "browser", defaultRoute: "browser", ackAt: null });
     expect(await within(card).findByText(fill(t.riskFirst, { platforms: riskPlatformNames() }))).toBeInTheDocument();
     for (const m of others) expect(within(card).queryByRole("group", { name: m.name })).not.toBeInTheDocument();

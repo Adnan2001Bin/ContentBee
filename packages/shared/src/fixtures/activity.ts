@@ -1,6 +1,7 @@
 /* Demo fixtures: Fashion Store (generated from the approved F2 wireframe data, design/wireframes/assets/mock.js).
    All names, handles, numbers and links are fictional. Times are workspace wall times (America/Chicago). */
 import type { AuditEvent, Notification } from "../types";
+import { BRAND } from "../brand";
 
 export const notifications: Notification[] = [
   {
@@ -51,14 +52,14 @@ export const audit: AuditEvent[] = [
   {
     id: "a2",
     at: "2026-04-06T09:30",
-    who: "ContentBee AI",
+    who: BRAND.ai,
     via: "ai",
     what: "Sent “New cotton tunic just landed” for approval (quality 92)"
   },
   {
     id: "a3",
     at: "2026-04-06T09:01",
-    who: "ContentBee AI",
+    who: BRAND.ai,
     via: "autopilot",
     what: "Published “Good morning!” on Facebook"
   },
@@ -72,14 +73,14 @@ export const audit: AuditEvent[] = [
   {
     id: "a5",
     at: "2026-04-05T20:00",
-    who: "ContentBee AI",
+    who: BRAND.ai,
     via: "ai",
     what: "Published “Summer Collection teaser” on Facebook and Instagram"
   },
   {
     id: "a6",
     at: "2026-04-04T18:40",
-    who: "ContentBee AI",
+    who: BRAND.ai,
     via: "ai",
     what: "Stopped retrying “Weekend sale reminder” after 3 attempts"
   },

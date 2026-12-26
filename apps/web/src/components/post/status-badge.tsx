@@ -3,11 +3,12 @@ import { cn } from "cn";
 import { Badge, type BadgeProps } from "@/components/ui/badge";
 import type { PostStatus, ResearchLabel as ResearchLabelKind } from "@contentbee/shared/types";
 
-/* Post lifecycle colours (design-system §1.4). */
+/* Post lifecycle colours (design-system §1.4). Waiting for a person is the brand's orange, never its teal: teal means
+   approved. */
 export const POST_STATUS_META: Record<PostStatus, { label: string; tone: NonNullable<BadgeProps["tone"]>; edge: string }> = {
   idea: { label: "Idea", tone: "slate", edge: "var(--slate)" },
   draft: { label: "Draft", tone: "neutral", edge: "var(--faint)" },
-  review: { label: "In review", tone: "brand", edge: "var(--brand)" },
+  review: { label: "In review", tone: "spark", edge: "var(--spark)" },
   approved: { label: "Approved", tone: "teal", edge: "var(--teal)" },
   scheduled: { label: "Scheduled", tone: "info", edge: "var(--info)" },
   publishing: { label: "Publishing", tone: "info", edge: "var(--info)" },

@@ -16,7 +16,7 @@ import { Input } from "@/components/ui/input";
 import { Alert, Chip } from "@/components/ui/misc";
 import { NativeSelect } from "@/components/ui/native-select";
 import { Sheet, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle } from "@/components/ui/sheet";
-import { HexLoader } from "@/components/ui/states";
+import { BerryLoader } from "@/components/ui/states";
 import { api, type CampaignInput } from "@/lib/api";
 import { qk, useAccounts, useProducts, useRegionFmt, useWorkPlatforms, useWorkspace } from "@/lib/api/hooks";
 import { kindOf } from "@/lib/kind";
@@ -168,7 +168,7 @@ function Wizard({ ws, initialType, initialName, onClose }: { ws: Workspace; init
                   const Icon = TYPE_ICON[t];
                   const on = input.type === t;
                   return (
-                    <button key={t} type="button" role="radio" aria-checked={on} onClick={() => set({ type: t })} className={cn("flex items-center gap-2 rounded-md border border-line-strong px-3 py-2.5 text-left text-sm font-medium transition-colors duration-(--d-fast) hover:border-ink-2", on && "border-brand-600 bg-brand-tint shadow-[inset_0_0_0_1px_var(--brand-600)]")}>
+                    <button key={t} type="button" role="radio" aria-checked={on} onClick={() => set({ type: t })} className={cn("flex items-center gap-2 rounded-md border border-line-strong px-3 py-2.5 text-left text-sm font-medium transition-colors duration-(--d-fast) hover:border-ink-2", on && "border-brand-strong bg-brand-tint shadow-[inset_0_0_0_1px_var(--brand-strong)]")}>
                       <Icon className="size-5 shrink-0" aria-hidden />{t}
                     </button>
                   );
@@ -220,7 +220,7 @@ function Wizard({ ws, initialType, initialName, onClose }: { ws: Workspace; init
                         disabled={oos}
                         title={oos ? "Out of stock" : undefined}
                         onClick={() => set({ productIds: on ? input.productIds.filter((x) => x !== p.id) : [...input.productIds, p.id] })}
-                        className={cn("relative block w-full overflow-hidden rounded-md border border-line text-left transition-[box-shadow] duration-(--d-fast) disabled:cursor-not-allowed disabled:opacity-45", on && "border-brand-600 shadow-[0_0_0_2px_var(--brand-600)]")}
+                        className={cn("relative block w-full overflow-hidden rounded-md border border-line text-left transition-[box-shadow] duration-(--d-fast) disabled:cursor-not-allowed disabled:opacity-45", on && "border-brand-strong shadow-[0_0_0_2px_var(--brand-strong)]")}
                       >
                         {/* eslint-disable-next-line @next/next/no-img-element -- generated SVG data URL */}
                         <img src={productArt(p)} alt="" className="aspect-square w-full object-cover" />
@@ -254,7 +254,7 @@ function Wizard({ ws, initialType, initialName, onClose }: { ws: Workspace; init
         {step === 3 && (
           !plan.length ? (
             <div className="flex flex-col items-center gap-4 py-8 text-center">
-              <HexLoader label="Planning your campaign" />
+              <BerryLoader label="Planning your campaign" />
               <div className="type-section-title">Planning your campaign…</div>
               <AiSteps steps={AI_STEPS} current={ticks} className="min-w-[260px] text-left" />
               {propose.isError && <Button variant="ghost" onClick={() => runPropose(input)}>Try again</Button>}

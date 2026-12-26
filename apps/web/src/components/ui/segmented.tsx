@@ -50,7 +50,7 @@ export function Segmented<T extends string>({
             onClick={() => onChange(o.value)}
             onKeyDown={(e) => onKey(e, i)}
             className={cn(
-              "inline-flex items-center justify-center gap-2 rounded-[9px] whitespace-nowrap text-muted-foreground outline-none transition-colors duration-(--d-fast) ease-standard hover:text-ink focus-visible:shadow-glow [&_svg]:size-4 [&_svg]:shrink-0",
+              "inline-flex items-center justify-center gap-2 rounded-[9px] whitespace-nowrap text-muted-foreground outline-none transition-colors duration-(--d-fast) ease-standard hover:text-ink focus-visible:shadow-focus [&_svg]:size-4 [&_svg]:shrink-0",
               size === "sm" && "h-[26px] px-2.5 text-xs",
               size === "md" && "h-[30px] px-3 text-[13px] font-medium",
               size === "lg" && "h-9 px-[18px] text-sm font-medium",

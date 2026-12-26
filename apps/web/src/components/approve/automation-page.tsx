@@ -22,6 +22,7 @@ import { Switch } from "@/components/ui/switch";
 import { EmptyState } from "@/components/ui/states";
 import { api } from "@/lib/api";
 import { useAccounts, usePause, usePosts, useResume, useRegionFmt, useWorkPlatforms, useWorkspace, useGate } from "@/lib/api/hooks";
+import { BRAND } from "@contentbee/shared/brand";
 import { projectWeek } from "@contentbee/shared/rules/automation";
 import { platformNames } from "@contentbee/shared/rules/registry-text";
 import { addDays, pauseOptions, pauseUntil, type PauseKind, inSentence, weekDates } from "@contentbee/shared/rules/region";
@@ -139,9 +140,9 @@ export function AutomationPage() {
             <span className="grid size-9 shrink-0 place-items-center rounded-md bg-ai-tint text-ai-ink"><CalendarClock className="size-4" aria-hidden /></span>
             <div className="min-w-0 flex-1">
               <label htmlFor="plan-next-week" id="pnw-h" className="font-semibold">Plan next week automatically</label>
-              <p className="text-sm text-muted-foreground" id="pnw-note">Every {weekStartDay}, after the weekly research, ContentBee plans next week and sends a Telegram summary for you to review. Each post still passes the quality checks and your Approval or Autopilot setting.</p>
+              <p className="text-sm text-muted-foreground" id="pnw-note">Every {weekStartDay}, after the weekly research, {BRAND.name} plans next week and sends a Telegram summary for you to review. Each post still passes the quality checks and your Approval or Autopilot setting.</p>
             </div>
-            <Switch id="plan-next-week" aria-describedby="pnw-note" checked={planOn} onCheckedChange={(v) => save.mutate({ planNextWeek: v }, { onSuccess: () => toast(v ? "ContentBee will plan next week for you" : "Next week won't be planned automatically", { icon: <CalendarClock className="size-4" /> }) })} />
+            <Switch id="plan-next-week" aria-describedby="pnw-note" checked={planOn} onCheckedChange={(v) => save.mutate({ planNextWeek: v }, { onSuccess: () => toast(v ? `${BRAND.name} will plan next week for you` : "Next week won't be planned automatically", { icon: <CalendarClock className="size-4" /> }) })} />
           </div>
         </Card>
 

@@ -4,6 +4,7 @@
    charged anywhere: the "fake provider" here is a few lines of state. (AD2) The demo keeps the price it signed up with
    when staff change a plan's price, and `demoBilling` is how the demo's admin area sees and changes it. */
 import type { z } from "zod";
+import { BRAND } from "@contentbee/shared/brand";
 import type { BillingViewSchema, FakeSessionSchema } from "@contentbee/shared/contract";
 import * as F from "@contentbee/shared/fixtures";
 import { addDays } from "@contentbee/shared/rules/region";
@@ -274,7 +275,7 @@ export const billingMockApi = {
   fakeSession: (id: string) =>
     authWrite((): Session => {
       const x = mockSub().sessions[id];
-      if (!x) throw new ApiError("This checkout has expired. Start again from ContentBee.", "not_found");
+      if (!x) throw new ApiError(`This checkout has expired. Start again from ${BRAND.name}.`, "not_found");
       const db = getDb();
       const p = x.plan ? plansView().find((pl) => pl.id === x.plan)! : null;
       const price = p ? priceOf(p, x.cycle) : 0;
@@ -288,7 +289,7 @@ export const billingMockApi = {
       const db = getDb();
       const s = mockSub();
       const x = s.sessions[id];
-      if (!x) throw new ApiError("This checkout has expired. Start again from ContentBee.", "not_found");
+      if (!x) throw new ApiError(`This checkout has expired. Start again from ${BRAND.name}.`, "not_found");
       if (x.status !== "open") throw new ApiError("This checkout is already finished.", "conflict");
       if (!(input.useSaved && db.billing.method)) {
         const n = (input.card ?? "").replace(/[\s-]/g, "");

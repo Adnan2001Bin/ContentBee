@@ -5,6 +5,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { sql } from "drizzle-orm";
 import { aiRepo, automationRepo, postsRepo, systemRepo, withSystem, withWorkspace, type AiRunRow } from "@contentbee/db";
+import { BRAND } from "@contentbee/shared/brand";
 import * as F from "@contentbee/shared/fixtures";
 import { capMessage } from "@contentbee/shared/rules/ai";
 import { readWebsite } from "./agents/brain";
@@ -123,8 +124,8 @@ const HANDLERS: Record<AiJobKind, Handler> = {
       // A4 fix: an Autopilot pre-write that can't run (out of stock, giveaway without details) is never silent.
       // (R0) Nor is an Approval-mode pre-write.
       if ((via === "autopilot" || ahead) && e instanceof PostTextError) {
-        const title = await withWorkspace(rt.db, run.workspaceId, (s) => autopilotFailedInApp(s, postId, e.message, rt.clock.now(), via === "autopilot" ? "Autopilot" : "ContentBee")).catch(() => null);
-        if (title) await rt.notifier?.notify(run.workspaceId, { kind: "autopilot_failed", postId, reason: e.message, ...(via === "autopilot" ? {} : { who: "ContentBee" }) }).catch(() => {});
+        const title = await withWorkspace(rt.db, run.workspaceId, (s) => autopilotFailedInApp(s, postId, e.message, rt.clock.now(), via === "autopilot" ? "Autopilot" : BRAND.name)).catch(() => null);
+        if (title) await rt.notifier?.notify(run.workspaceId, { kind: "autopilot_failed", postId, reason: e.message, ...(via === "autopilot" ? {} : { who: BRAND.name }) }).catch(() => {});
       }
       throw e;
     });

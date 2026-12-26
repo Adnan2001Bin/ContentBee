@@ -1,6 +1,6 @@
 # Markets and languages (market packs)
 
-ContentBee is **international**. Decided 2026-12-07 (see `../DECISIONS.md`). It replaces the earlier "Bangladesh first" plan.
+TrendBerry is **international**. Decided 2026-12-07 (see `../DECISIONS.md`). It replaces the earlier "Bangladesh first" plan.
 
 The core product has no country in it. Everything that changes from one market to another comes from three places, and the UI and business logic only read these, never a hard-coded country, currency or language:
 
@@ -22,7 +22,7 @@ type WorkspaceRegion = {
 type WorkspaceLanguages = { captions: LanguageCode[]; default: LanguageCode; perPlatform?: Record<PlatformId, LanguageCode> };
 ```
 - Prices are always formatted with `Intl.NumberFormat(locale, { style: "currency", currency })`, never a hard-coded symbol.
-- ContentBee's own plan prices use the **billing currency**, which is separate from the workspace currency.
+- TrendBerry's own plan prices use the **billing currency**, which is separate from the workspace currency.
 
 ## 2. Language registry
 ```ts
@@ -42,7 +42,7 @@ type MarketPack = {
   fonts?: { display: string; text: string; scriptClass?: "script-tall" };  // appended to the font stacks
   rtl?: boolean;
   currencies: string[];         // suggested product currencies
-  payments: PaymentMethodId[];  // local ways to pay for ContentBee (via a payment-provider plug-in)
+  payments: PaymentMethodId[];  // local ways to pay for TrendBerry (via a payment-provider plug-in)
   calendar: HolidayCalendarId;  // holidays and seasons the planner and research use
   researchSources: string[];    // e.g. a trends region, local marketplaces
   formats?: { numbers?: string; dates?: string; digits?: "latin" | "native" };

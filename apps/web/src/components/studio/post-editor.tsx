@@ -32,6 +32,7 @@ import { ErrorState } from "@/components/ui/states";
 import { api, type PostDraft } from "@/lib/api";
 import { useAccounts, useAnalytics, useCampaigns, useProducts, useRegionFmt, useWorkPlatforms, useWorkspace } from "@/lib/api/hooks";
 import { useOfferedLanguage } from "@/lib/api/use-system-settings";
+import { BRAND } from "@contentbee/shared/brand";
 import { bestHour } from "@contentbee/shared/rules/campaign-plan";
 import { productArt, postArt, type ArtProduct } from "@/lib/product-art";
 import { bannedHit, captionLength, findPrices, qualityChecks, qualityScore, removeBanned, replacePrices, type Fix } from "@contentbee/shared/rules/quality";
@@ -404,7 +405,7 @@ function Editor({ p, ws, products, fmt }: { p: ContentItem; ws: Workspace; produ
             readOnly={busy}
             onChange={(e) => { setTitle(e.target.value); touch(); }}
             aria-label="Post name"
-            className="mt-1 w-full truncate rounded-sm bg-transparent font-heading text-[26px] leading-tight font-semibold tracking-tight outline-none hover:bg-sunken focus:bg-sunken focus-visible:shadow-glow max-md:text-[22px]"
+            className="mt-1 w-full truncate rounded-sm bg-transparent font-heading text-[26px] leading-tight font-semibold tracking-tight outline-none hover:bg-sunken focus:bg-sunken focus-visible:shadow-focus max-md:text-[22px]"
           />
         </div>
         <span className="hidden items-center gap-1.5 self-center text-xs text-muted-foreground lg:flex" aria-live="polite">
@@ -532,7 +533,7 @@ function Editor({ p, ws, products, fmt }: { p: ContentItem; ws: Workspace; produ
               aria-describedby="cap-count"
               rows={6}
               placeholder={lang === defLang ? "Write the caption, or let the AI write it." : `No ${L.name} caption yet. Use Translate to fill it from ${languages.get(defLang).name}.`}
-              className={cn("w-full resize-y rounded-md border border-line-strong bg-surface px-3.5 py-3 pb-8 text-[15px] leading-relaxed outline-none focus:border-ink focus-visible:shadow-glow disabled:opacity-70", busy && "cursor-progress opacity-70", len > max && "border-danger")}
+              className={cn("w-full resize-y rounded-md border border-line-strong bg-surface px-3.5 py-3 pb-8 text-[15px] leading-relaxed outline-none focus:border-ink focus-visible:shadow-focus disabled:opacity-70", busy && "cursor-progress opacity-70", len > max && "border-danger")}
             />
             {ai.isPending && <Badge tone="ai" className="absolute top-2.5 right-2.5 animate-pulse"><Lock aria-hidden />Locked while the AI rewrites</Badge>}
             {writing && <Badge tone="ai" className="absolute top-2.5 right-2.5 animate-pulse"><Lock aria-hidden />Locked while the AI writes</Badge>}
@@ -626,7 +627,7 @@ function Editor({ p, ws, products, fmt }: { p: ContentItem; ws: Workspace; produ
           {/* (I1) what the post still needs from the owner, and each platform's photo rules (never an automatic fix) */}
           {need && need.kind !== "video" && (
             <Alert tone="warn" icon={<ImagePlus />}>
-              <span data-testid="needs-photo">{needText(need)}</span> Add your own photo: ContentBee posts it exactly as you upload it, never cropped or changed.
+              <span data-testid="needs-photo">{needText(need)}</span> Add your own photo: {BRAND.name} posts it exactly as you upload it, never cropped or changed.
               {textPlan.keep.length > 0 && <> Or approve it without one: {textPostNote(textPlan, (pid) => registry.manifest(pid).name)}</>}
             </Alert>
           )}
@@ -644,7 +645,7 @@ function Editor({ p, ws, products, fmt }: { p: ContentItem; ws: Workspace; produ
           {/* (V1) a video post without the owner's video waits for it: ContentBee doesn't make videos */}
           {isVideoFormat(format) && !vid && (
             <Alert tone="info" icon={<Clapperboard />}>
-              <span data-testid="needs-video">This is a video post.</span> Upload your own video (MP4, MOV or WebM, up to {Math.round(MEDIA_RULES.video.maxBytes / 1024 / 1024)} MB); ContentBee checks it for each platform and posts it as it is.
+              <span data-testid="needs-video">This is a video post.</span> Upload your own video (MP4, MOV or WebM, up to {Math.round(MEDIA_RULES.video.maxBytes / 1024 / 1024)} MB); {BRAND.name} checks it for each platform and posts it as it is.
             </Alert>
           )}
           {/* (A7) what the image is, and why a simpler version stands in: written by code */}

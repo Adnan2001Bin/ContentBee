@@ -14,6 +14,7 @@ import { QueryState } from "@/components/ui/query-state";
 import { ScoreRing } from "@/components/ui/score-ring";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Segmented } from "@/components/ui/segmented";
+import { BRAND } from "@contentbee/shared/brand";
 import { registry } from "@contentbee/shared/platforms/registry";
 import { durationText, placementName, videoRuleFor } from "@contentbee/shared/rules/own-video";
 import type { PublishMode } from "@contentbee/shared/types";
@@ -44,7 +45,7 @@ export function Features() {
               <ArtPlaceholder className={cn("h-28", q.isPending && "skel")} />
             </Tile>
           )}
-          <Tile icon={<ImageIcon />} title="Your own photos, posted as they are" body="ContentBee never crops, retouches or writes on your photos. It tells you when one doesn't fit a platform.">
+          <Tile icon={<ImageIcon />} title="Your own photos, posted as they are" body={`${BRAND.name} never crops, retouches or writes on your photos. It tells you when one doesn't fit a platform.`}>
             {d ? (
               <div className="grid grid-cols-3 gap-2">
                 {VARIANT_BG.map((bg) => (
@@ -56,7 +57,7 @@ export function Features() {
               <ArtPlaceholder className={cn("h-36", q.isPending && "skel")} />
             )}
           </Tile>
-          <Tile icon={<Clapperboard />} title="Your own videos, posted right" body="Upload your product video. ContentBee checks it for every platform, writes the caption and posts it as a Reel.">
+          <Tile icon={<Clapperboard />} title="Your own videos, posted right" body={`Upload your product video. ${BRAND.name} checks it for every platform, writes the caption and posts it as a Reel.`}>
             {d ? <OwnVideoArt d={d} /> : <ArtPlaceholder className={cn("h-56", q.isPending && "skel")} />}
           </Tile>
           <Tile icon={<ShieldCheck />} title="Checked before you see it" body="Price, photo and tone are checked on every post." aside={d?.hero.score != null && <ScoreRing score={d.hero.score} size="lg" />}>
@@ -196,7 +197,7 @@ export function ApproveSection() {
                 {mode === "approval" ? (
                   <>
                     <div className="mode-flow">
-                      <Flow kind="ai" icon={<Sparkles />}>ContentBee makes the post and checks it</Flow>
+                      <Flow kind="ai" icon={<Sparkles />}>{BRAND.name} makes the post and checks it</Flow>
                       <Flow kind="you" icon={<Send />}>
                         <b>You get it on Telegram</b>
                       </Flow>
@@ -216,7 +217,7 @@ export function ApproveSection() {
                     {(a) => (
                       <>
                         <div className="mode-flow">
-                          <Flow kind="ai" icon={<Sparkles />}>ContentBee makes the post and checks it</Flow>
+                          <Flow kind="ai" icon={<Sparkles />}>{BRAND.name} makes the post and checks it</Flow>
                           <Flow icon={<Gauge />}>Quality {a.minScore}+ and inside your rules</Flow>
                           <Flow icon={<Rocket />}>It goes out by itself, max {a.maxPerDay} a day</Flow>
                           <Flow kind="you" icon={<FileText />}>
@@ -460,20 +461,20 @@ export function FinalCta() {
     <section className="pb-24" aria-labelledby="cta-title">
       <div className="mk-wrap">
         <div className="cta-band">
-          <div className="hex-bg" aria-hidden />
+          <div className="berry-bg" aria-hidden />
           <div className="txt">
-            <h2 id="cta-title" className="type-display-l text-[#1A1712]">
+            <h2 id="cta-title" className="type-display-l text-ink-fixed">
               Your next week of posts is 6 minutes away.
             </h2>
-            <p className="max-w-[480px] text-lg leading-7 text-[rgb(26_23_18/.78)]">Add your shop and a few product photos. Your first plan is ready today.</p>
+            <p className="max-w-[480px] text-lg leading-7 text-ink-fixed/80">Add your shop and a few product photos. Your first plan is ready today.</p>
             <div className="mt-2 flex flex-wrap gap-3">
-              <Button asChild size="xl" className="bg-[#1A1712] text-[#FBF9F4] hover:bg-[#2B2720]">
+              <Button asChild size="xl" className="bg-ink-fixed text-white hover:bg-ink-fixed/85">
                 <Link href={SIGNUP_HREF}>
                   Start free trial
                   <ArrowRight />
                 </Link>
               </Button>
-              <Button asChild size="xl" variant="ghost" className="border-[rgb(26_23_18/.15)] bg-[rgb(255_255_255/.45)] text-[#1A1712] hover:bg-[rgb(255_255_255/.65)]">
+              <Button asChild size="xl" variant="ghost" className="border-ink-fixed/15 bg-[rgb(255_255_255/.45)] text-ink-fixed hover:bg-[rgb(255_255_255/.65)]">
                 <Link href={LOGIN_HREF}>Log in</Link>
               </Button>
             </div>

@@ -20,6 +20,7 @@ import { INSIGHTS_HARD, isPlatformUrl, type BrowserPlatform } from "./browser-pr
 import { instantToWallTime, wallTimeToInstant } from "./format";
 import { inReadingHours, type TrendPace } from "./trends";
 import { toScores } from "./insights-page";
+import { BRAND } from "../brand";
 
 export { countOf, dayOf, daysFromPoints, formatShares, hourOf, hoursFromPoints, insightField, INSIGHT_LABELS, isActiveTimesLabel, isFormatSplitLabel, periodDaysOf, signedCountOf, splitFormatOf, toScores } from "./insights-page";
 
@@ -277,7 +278,7 @@ export function audienceInsights(snaps: readonly AudienceSnapshot[], now: Date, 
 export type InsightsTexts = typeof en;
 const en = {
   title: "Your page's insights",
-  intro: "ContentBee reads your own Page's and account's insights in your browser about every two days: reach, followers, when your followers are online and your top posts. Slowly, like a person, at the same pace as trend reading. Only totals about your own account, never anything about a follower.",
+  intro: `${BRAND.name} reads your own Page's and account's insights in your browser about every two days: reach, followers, when your followers are online and your top posts. Slowly, like a person, at the same pace as trend reading. Only totals about your own account, never anything about a follower.`,
   on: "Read my insights in my browser",
   offNote: "Insights reading is off. Best times come from your posts' own results.",
   lastRead: "Last read",

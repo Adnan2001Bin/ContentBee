@@ -12,6 +12,7 @@ import { Button } from "@/components/ui/button";
 import { ErrorState } from "@/components/ui/states";
 import { api } from "@/lib/api";
 import type { AdminWorkspaceDetail } from "@/lib/api/admin-types";
+import { BRAND } from "@contentbee/shared/brand";
 import { registry } from "@contentbee/shared/platforms/registry";
 import { roleLabel } from "@contentbee/shared/rules/roles";
 import { adminWorkspaceName, VIEW_AS_MINUTES } from "@contentbee/shared/rules/admin-permissions";
@@ -36,7 +37,7 @@ function WorkspacesList() {
   const list = useAdminWorkspaces({ q, page });
   return (
     <>
-      <AdminHeader title="Workspaces" sub="Every business on ContentBee. Search by name, the owner's email or id." />
+      <AdminHeader title="Workspaces" sub={`Every business on ${BRAND.name}. Search by name, the owner's email or id.`} />
       <SearchBox label="Search workspaces" placeholder="Name, owner's email or id" onSearch={(v) => { setQ(v); setPage(1); }} />
       {list.isPending ? (
         <SkeletonRows />

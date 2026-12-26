@@ -183,16 +183,16 @@ describe.skipIf(!run)("Telegram bot (B9)", () => {
       const code = TelegramLinkCodeSchema.parse((await t.as("editor").post("/v1/telegram/link-code")).json());
       await say(t.chat.editor, `/start@${TG_BOT} ${code.code}`);
       const linked = h.tg.to(t.chat.editor).map((m) => m.text).join("\n");
-      expect(linked).toMatch(/Linked to your new ContentBee workspace as Editor \(Editor\)/);
+      expect(linked).toMatch(/Linked to your new TrendBerry workspace as Editor \(Editor\)/);
       expect(linked).not.toMatch(/Linked to {2}as/);
       // /start again in a linked chat names it the same way
       await say(t.chat.editor, "/start");
-      expect(lastText(t.chat.editor)).toMatch(/You're linked to your new ContentBee workspace\./);
+      expect(lastText(t.chat.editor)).toMatch(/You're linked to your new TrendBerry workspace\./);
     });
 
     it("stops a chat after 5 wrong codes in 10 minutes", async () => {
       resetLinkTries();
-      for (let i = 0; i < 6; i++) await say(5701, "BEE-ZZZZZZ");
+      for (let i = 0; i < 6; i++) await say(5701, "TB-ZZZZZZ");
       expect(lastText(5701)).toMatch(/Too many codes/);
     });
 
@@ -417,7 +417,7 @@ describe.skipIf(!run)("Telegram bot (B9)", () => {
       await withWorkspace(h.db.db, t.ws.id, (s) => s.tx.insert(schema.publishJobs).values({ id: uuidv7(), workspaceId: t.ws.id, postId: unsure.id, platform: "facebook", idempotencyKey: `pub-${unsure.id}-facebook`, state: "failed", step: 4, outcomeUnknown: true, checkpoint: { route: "browser", publishCalledAt: "2026-04-07T18:00:00Z", needsCheck: true } }));
       h.tg.clear();
       await h.bot!.notify(t.ws.id, { kind: "publish_failed", postId: unsure.id });
-      expect(await tap(t.chat.owner, "🔁 Retry now")).toMatch(/couldn't confirm the post\. Check your page, then choose “It's there” or “Post again” in ContentBee/);
+      expect(await tap(t.chat.owner, "🔁 Retry now")).toMatch(/couldn't confirm the post\. Check your page, then choose “It's there” or “Post again” in TrendBerry/);
       expect(await withWorkspace(h.db.db, t.ws.id, (s) => s.tx.select().from(schema.publishJobs).where(eq(schema.publishJobs.postId, unsure.id)))).toEqual([expect.objectContaining({ state: "failed" })]);
 
       // a login ending in 7 days and an ended one
@@ -477,7 +477,7 @@ describe.skipIf(!run)("Telegram bot (B9)", () => {
       expect((await t.as("editor").post("/v1/telegram/test")).statusCode).toBe(422);
       await link(t, "editor");
       expect((await t.as("editor").post("/v1/telegram/test")).json()).toEqual({ sent: true });
-      expect(lastText(t.chat.editor)).toMatch(/This is a test from ContentBee/);
+      expect(lastText(t.chat.editor)).toMatch(/This is a test from TrendBerry/);
       await say(t.chat.editor, "hello?");
       const log = (await t.as("editor").get("/v1/telegram/messages")).json().map((m: unknown) => TelegramMessageSchema.parse(m));
       expect(log.map((m: { kind: string }) => m.kind)).toEqual(["system", "bot", "me", "bot"]);
@@ -496,7 +496,7 @@ describe.skipIf(!run)("Telegram bot (B9)", () => {
       expect(made.statusCode, made.body).toBe(202);
       const n = (made.json().result as { count: number }).count;
       expect(n).toBeGreaterThan(0);
-      await expect.poll(() => lastText(t.chat.owner)).toMatch(new RegExp(`^🗓 ContentBee planned ${n === 1 ? "a new post" : `${n} new posts`} for the week of (April 13|13 April)\\.`)); // in the workspace's own date style
+      await expect.poll(() => lastText(t.chat.owner)).toMatch(new RegExp(`^🗓 TrendBerry planned ${n === 1 ? "a new post" : `${n} new posts`} for the week of (April 13|13 April)\\.`)); // in the workspace's own date style
       expect(lastText(t.chat.owner)).toContain("Open the plan: http://app.test/app/calendar");
       expect(h.tg.to(t.chat.editor)).toHaveLength(0);
       expect(h.tg.to(t.chat.approver)).toHaveLength(0);

@@ -5,6 +5,7 @@
    the code-made simple version stands in (shared/rules/research.ts `standInResearch`); a report the AI already wrote
    this week stays, marked with why this run couldn't. */
 import { analyticsRepo, billingRepo, auditRepo, campaignsRepo, researchRepo, systemRepo, trendsRepo, withSystem, withWorkspace, workspacesRepo, type Db, type ScopedTx } from "@contentbee/db";
+import { BRAND } from "@contentbee/shared/brand";
 import { researchWaitsForSignals } from "@contentbee/shared/rules/trends";
 import { isBrowserInsightKey } from "@contentbee/shared/rules/insights";
 import { countryCode, holidaysBetween } from "@contentbee/shared/markets/holidays";
@@ -124,12 +125,12 @@ export async function researchFallback(s: ScopedTx, l: Loaded, fallback: Researc
   const week = researchWeek(l.facts.today);
   if (l.last && l.last.madeBy === "ai" && l.last.week === week) {
     await researchRepo.markFallback(s, l.last.id, fallback);
-    await auditRepo.append(s, { actorMemberId: null, actorLabel: "ContentBee", via: "ai", action: "research.ran", targetType: "research", targetId: l.last.id, detail: { what: "Ran this week's research again: the AI couldn't, so this week's report stays" } });
+    await auditRepo.append(s, { actorMemberId: null, actorLabel: BRAND.name, via: "ai", action: "research.ran", targetType: "research", targetId: l.last.id, detail: { what: "Ran this week's research again: the AI couldn't, so this week's report stays" } });
     return { by: "ai", fallback, searches: 0, week, findings: l.last.findings.length, model: "", provider: "stand-in" };
   }
   const draft = standInResearch(l.standIn);
   await saveDraft(s, draft, { by: "stand-in", fallback, searches: 0, runId, at: now });
-  await auditRepo.append(s, { actorMemberId: null, actorLabel: "ContentBee", via: "ai", action: "research.ran", detail: { what: "Ran this week's research (simple version)" } });
+  await auditRepo.append(s, { actorMemberId: null, actorLabel: BRAND.name, via: "ai", action: "research.ran", detail: { what: "Ran this week's research (simple version)" } });
   return { by: "stand-in", fallback, searches: 0, week, findings: draft.findings.length, model: "", provider: "stand-in" };
 }
 
@@ -149,7 +150,7 @@ export async function researchJob(rt: AiRuntime, ref: { workspaceId: string; mem
     const now = rt.clock.now();
     await withWorkspace(rt.db, ref.workspaceId, async (s) => {
       await saveDraft(s, run.draft, { by: "ai", fallback: null, searches: run.searches, runId: ref.runId, at: now });
-      await auditRepo.append(s, { actorMemberId: null, actorLabel: "ContentBee", via: "ai", action: "research.ran", detail: { what: `Ran this week's research (${run.searches} web ${run.searches === 1 ? "search" : "searches"})` } });
+      await auditRepo.append(s, { actorMemberId: null, actorLabel: BRAND.name, via: "ai", action: "research.ran", detail: { what: `Ran this week's research (${run.searches} web ${run.searches === 1 ? "search" : "searches"})` } });
     });
     return { by: "ai", fallback: null, searches: run.searches, week: run.draft.week, findings: run.draft.findings.length, model: run.model, provider: run.provider };
   } catch (e) {

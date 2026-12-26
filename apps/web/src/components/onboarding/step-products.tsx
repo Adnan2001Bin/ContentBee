@@ -214,7 +214,7 @@ export function StepProducts() {
           <span className="grid size-12 place-items-center rounded-xl bg-surface text-ink-2 shadow-xs"><Images className="size-5" aria-hidden /></span>
           <p className="text-[15px] font-semibold">{w.step.drop}</p>
           <p className="text-sm text-muted-foreground">
-            or <button type="button" onClick={() => input.current?.click()} className="font-medium text-ink underline underline-offset-4 outline-none focus-visible:shadow-glow">browse files</button> · {w.step.types}
+            or <button type="button" onClick={() => input.current?.click()} className="font-medium text-ink underline underline-offset-4 outline-none focus-visible:shadow-focus">browse files</button> · {w.step.types}
           </p>
           <span className="rounded-full bg-surface px-2.5 py-1 text-xs font-medium text-ink-2 shadow-xs">Up to {MAX_BATCH} {unit.many} at a time</span>
         </div>
@@ -366,7 +366,7 @@ function PlayMark({ small }: { small?: boolean }) {
 function GroupChoice({ on, onClick, title, sub }: { on: boolean; onClick: () => void; title: string; sub: string }) {
   return (
     <button type="button" role="radio" aria-checked={on} onClick={onClick} className={cn("flex items-start gap-2.5 rounded-md border border-line px-3.5 py-3 text-left transition-colors hover:border-line-strong", on && "border-brand bg-brand-tint")}>
-      <span aria-hidden className={cn("mt-0.5 grid size-4 shrink-0 place-items-center rounded-full border-[1.5px] border-line-strong", on && "border-brand-600")}>{on && <span className="size-2 rounded-full bg-brand-600" />}</span>
+      <span aria-hidden className={cn("mt-0.5 grid size-4 shrink-0 place-items-center rounded-full border-[1.5px] border-line-strong", on && "border-brand-strong")}>{on && <span className="size-2 rounded-full bg-brand-strong" />}</span>
       <span><span className="block text-sm font-semibold">{title}</span><span className="block text-xs text-muted-foreground">{sub}</span></span>
     </button>
   );
@@ -428,7 +428,7 @@ function ProductCard({
                   <CategoryPicker value={p.category} cats={cats} label={label} onChange={(category) => onChange({ category, ai: p.ai && { ...p.ai, fields: p.ai.fields.filter((f) => f !== "category") } })} />
                 </Field>
                 <Field label={`${w.item.price} (${currency})`} htmlFor={`${p.key}-price`}>
-                  <div className={cn("flex h-[42px] items-center rounded-sm border border-line-strong bg-surface focus-within:border-brand-600", p.price == null && has.price === "required" && "border-warn/60")}>
+                  <div className={cn("flex h-[42px] items-center rounded-sm border border-line-strong bg-surface focus-within:border-brand-strong", p.price == null && has.price === "required" && "border-warn/60")}>
                     <span className="pl-3 text-sm text-muted-foreground" aria-hidden>{symbol}</span>
                     <input
                       id={`${p.key}-price`}
@@ -498,12 +498,12 @@ function ProductCard({
               rows={2}
               placeholder={w.item.descriptionExample}
               onChange={(e) => onChange({ description: e.target.value, ai: p.ai && { ...p.ai, fields: p.ai.fields.filter((f) => f !== "description") } })}
-              className="min-h-[64px] w-full resize-y rounded-sm border border-line-strong bg-surface px-3 py-2 text-[15px] outline-none focus-visible:border-brand-600 focus-visible:shadow-[0_0_0_3px_color-mix(in_srgb,var(--brand-500)_22%,transparent)]"
+              className="min-h-[64px] w-full resize-y rounded-sm border border-line-strong bg-surface px-3 py-2 text-[15px] outline-none focus-visible:border-brand-strong focus-visible:shadow-[0_0_0_3px_color-mix(in_srgb,var(--brand)_22%,transparent)]"
             />
           </Field>
 
           {(has.stock || has.sizes || has.sku) && <div className="rounded-md border border-line">
-            <button type="button" aria-expanded={more} aria-controls={`${id}-more`} onClick={() => setMore((m) => !m)} className="flex w-full items-center justify-between gap-2 px-3.5 py-2.5 text-left text-sm font-medium outline-none focus-visible:shadow-glow">
+            <button type="button" aria-expanded={more} aria-controls={`${id}-more`} onClick={() => setMore((m) => !m)} className="flex w-full items-center justify-between gap-2 px-3.5 py-2.5 text-left text-sm font-medium outline-none focus-visible:shadow-focus">
               {w.item.more}
               <span className="flex items-center gap-2 text-xs font-normal text-muted-foreground">
                 Optional
@@ -565,7 +565,7 @@ function MiniField({ label, value, placeholder, swatch, onChange }: { label: str
   return (
     <label className="flex min-w-0 flex-col gap-1">
       <span className="text-[11px] font-medium text-muted-foreground">{label}</span>
-      <span className="flex h-9 items-center gap-2 rounded-sm border border-line bg-surface px-2.5 focus-within:border-brand-600">
+      <span className="flex h-9 items-center gap-2 rounded-sm border border-line bg-surface px-2.5 focus-within:border-brand-strong">
         {swatch && <span className="size-4 shrink-0 rounded-full shadow-[inset_0_0_0_1px_rgb(0_0_0/.12)]" style={{ background: swatch }} aria-hidden />}
         <input value={value} placeholder={placeholder} onChange={(e) => onChange(e.target.value)} className="min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-faint" />
       </span>
@@ -613,7 +613,7 @@ function Gallery({ p, label, kind, onImages, onChange }: { p: DraftProduct; labe
                 onClick={() => i > 0 && onChange({ images: [im, ...p.images.filter((x) => x.id !== im.id)] })}
                 aria-label={i === 0 ? `Main ${file.one} of ${label}` : `Make ${file.one} ${i + 1} the main ${file.one} of ${label}`}
                 aria-current={i === 0 || undefined}
-                className={cn("relative block size-10 overflow-hidden rounded-[8px] border border-line outline-none focus-visible:shadow-glow", i === 0 && "border-ink shadow-[0_0_0_1px_var(--ink)]")}
+                className={cn("relative block size-10 overflow-hidden rounded-[8px] border border-line outline-none focus-visible:shadow-focus", i === 0 && "border-ink shadow-[0_0_0_1px_var(--ink)]")}
               >
                 {/* eslint-disable-next-line @next/next/no-img-element -- owner's photo or example art */}
                 {srcOf(im) && <img src={srcOf(im)!} alt="" className="size-full object-cover" />}
@@ -650,7 +650,7 @@ function CategoryPicker({ value, cats, label, onChange }: { value: string; cats:
   return (
     <Popover open={open} onOpenChange={(o) => { setOpen(o); if (!o) setQ(""); }}>
       <PopoverTrigger asChild>
-        <button type="button" aria-label={`Category of ${label}: ${value || "not chosen"}`} className="flex h-[42px] w-full items-center justify-between gap-2 rounded-sm border border-line-strong bg-surface px-3 text-left text-[15px] outline-none focus-visible:border-brand-600 aria-expanded:border-brand-600">
+        <button type="button" aria-label={`Category of ${label}: ${value || "not chosen"}`} className="flex h-[42px] w-full items-center justify-between gap-2 rounded-sm border border-line-strong bg-surface px-3 text-left text-[15px] outline-none focus-visible:border-brand-strong aria-expanded:border-brand-strong">
           <span className={cn("truncate", !value && "text-faint")}>{value || "Choose a category"}</span>
           <ChevronDown className="size-4 shrink-0 text-muted-foreground" aria-hidden />
         </button>
@@ -714,12 +714,12 @@ function Tags({ p, label, words, onChange }: { p: DraftProduct; label: string; w
                 aria-pressed={on}
                 onClick={() => onChange({ confirmed: on ? p.confirmed.filter((x) => x !== t) : [...p.confirmed, t] })}
                 aria-label={`${t}: ${on ? "confirmed" : "suggested by AI, tap to confirm"}`}
-                className="inline-flex h-full items-center gap-1 rounded-l-full pr-1 pl-2.5 font-medium outline-none focus-visible:shadow-glow [&_svg]:size-3.5"
+                className="inline-flex h-full items-center gap-1 rounded-l-full pr-1 pl-2.5 font-medium outline-none focus-visible:shadow-focus [&_svg]:size-3.5"
               >
                 {on ? <Check aria-hidden /> : <Sparkles aria-hidden />}
                 {t}
               </button>
-              <button type="button" aria-label={`Remove tag ${t} from ${label}`} onClick={() => onChange({ tags: p.tags.filter((x) => x !== t), confirmed: p.confirmed.filter((x) => x !== t) })} className="grid h-full place-items-center rounded-r-full pr-2 pl-1 opacity-70 outline-none hover:opacity-100 focus-visible:shadow-glow [&_svg]:size-3">
+              <button type="button" aria-label={`Remove tag ${t} from ${label}`} onClick={() => onChange({ tags: p.tags.filter((x) => x !== t), confirmed: p.confirmed.filter((x) => x !== t) })} className="grid h-full place-items-center rounded-r-full pr-2 pl-1 opacity-70 outline-none hover:opacity-100 focus-visible:shadow-focus [&_svg]:size-3">
                 <X aria-hidden />
               </button>
             </span>
@@ -739,7 +739,7 @@ function AddTag({ label, example, onAdd }: { label: string; example: string; onA
   }, [open]);
   if (!open)
     return (
-      <button type="button" onClick={() => setOpen(true)} aria-label={label} className="inline-flex h-[28px] items-center gap-1 rounded-full border border-dashed border-line-strong px-2.5 text-xs font-medium text-muted-foreground outline-none hover:border-brand hover:text-ink focus-visible:shadow-glow [&_svg]:size-3.5">
+      <button type="button" onClick={() => setOpen(true)} aria-label={label} className="inline-flex h-[28px] items-center gap-1 rounded-full border border-dashed border-line-strong px-2.5 text-xs font-medium text-muted-foreground outline-none hover:border-brand hover:text-ink focus-visible:shadow-focus [&_svg]:size-3.5">
         <Plus aria-hidden />
         Add tag
       </button>

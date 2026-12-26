@@ -1,5 +1,6 @@
 /* Brand palette rules for onboarding: colour roles, contrast, logo colour extraction and the preview colours.
    Pure functions, shared by the brand step, the live preview and their tests. */
+import { BRAND } from "../brand";
 
 export type ColorRole = "primary" | "secondary" | "accent" | "background" | "text";
 export type BrandColor = { hex: string; role: ColorRole; name?: string };
@@ -140,7 +141,7 @@ export function previewColors(palette: BrandColor[]): PreviewColors {
   const notes: string[] = [];
   let text = find("text") ?? INK;
   if (contrast(text, bg) < 4.5) {
-    if (find("text")) notes.push("Your Text colour is hard to read on your Background colour, so ContentBee uses a readable one instead.");
+    if (find("text")) notes.push(`Your Text colour is hard to read on your Background colour, so ${BRAND.name} uses a readable one instead.`);
     text = readableOn(bg);
   }
   const accent = find("accent") ?? find("secondary") ?? primary;

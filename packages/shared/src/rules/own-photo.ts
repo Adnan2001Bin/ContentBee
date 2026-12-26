@@ -14,6 +14,7 @@ import { allLanguageFacts } from "../markets/language-facts";
 import { wordHit } from "./facts";
 import { MB } from "./media";
 import { isVideoFormat, shapeName } from "./own-video";
+import { BRAND } from "../brand";
 
 /** What we know about an uploaded photo (read on the server at upload; by the browser in the demo). */
 export type OwnPhotoFacts = { width: number; height: number; bytes: number; mime: string };
@@ -111,7 +112,7 @@ export function photoWarnings(platforms: PlatformId[], format: Format, photos: O
 }
 
 /** What to do about a warning that blocks a platform (said once under the list). */
-export const PHOTO_FIX = "ContentBee never changes your photo: replace it, or take that platform off this post.";
+export const PHOTO_FIX = `${BRAND.name} never changes your photo: replace it, or take that platform off this post.`;
 
 /* ---------- asking for media ---------- */
 

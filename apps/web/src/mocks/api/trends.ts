@@ -4,6 +4,7 @@
    (R2) The own insights: their own switch, a row per connected account (last read, next read), and a scenario-panel
    "read" with made-up totals for the own account (never anyone's name) that Analytics shows as "Your audience", the
    best-time grid weighs in and the insights list takes as ESTIMATED insights. Rules from @contentbee/shared/rules/insights. */
+import { BRAND } from "@contentbee/shared/brand";
 import type { TrendStatus } from "@contentbee/shared/contract";
 import type { PlatformId } from "@contentbee/shared/platforms/types";
 import { checkPicks, fill, ruleSuggestions, signalGroups, stopNoticeText, trendPace, trendPlatforms, trendTargets, trendTexts, type TrendPicks, type TrendSignalRow } from "@contentbee/shared/rules/trends";
@@ -214,7 +215,7 @@ export function demoTrendCheckpoint(platform: PlatformId = trendPlatforms("hasht
   t.stops[platform] = { code: "checkpoint", at: nowWall(), message: `${pname(platform)} showed a check, a warning or a login page.` };
   t.recent.unshift({ platform, kind: "hashtag", target: t.picks.hashtags[0] ?? "", state: "failed", pages: 1, items: 0, at: nowWall() });
   addNotification("trends_stopped", stopNoticeText(platform, lang));
-  addAudit("ContentBee", "system", `Stopped reading trends on ${pname(platform)}: the page showed a checkpoint`);
+  addAudit(BRAND.name, "system", `Stopped reading trends on ${pname(platform)}: the page showed a checkpoint`);
   return { ok: true, message: fill(trendTexts(lang).stoppedTitle, { platform: pname(platform) }) };
 }
 
@@ -282,7 +283,7 @@ export function demoInsightsCheckpoint(): { ok: boolean; message: string } {
   const lang = getDb().workspace.languages.default;
   t.stops[p] = { code: "checkpoint", at: nowWall(), message: `${pname(p)} showed a check, a warning or a login page.` };
   addNotification("trends_stopped", insightsStopNoticeText(p, lang));
-  addAudit("ContentBee", "system", `Stopped reading insights on ${pname(p)}: the page showed a checkpoint`);
+  addAudit(BRAND.name, "system", `Stopped reading insights on ${pname(p)}: the page showed a checkpoint`);
   return { ok: true, message: fill(trendTexts(lang).stoppedTitle, { platform: pname(p) }) };
 }
 
@@ -331,7 +332,7 @@ export function runDemoCheck(): { ok: boolean; message: string } {
   const planned = db.posts.filter((p) => p.scheduledAt >= addDays(today, -1) && p.scheduledAt < addDays(today, 8)).map((p) => ({ title: p.title, at: p.scheduledAt }));
   const record = (c: Omit<MockCheck, "window" | "at">) => {
     t.checks = [{ window: w.key, at, ...c }, ...(t.checks ?? [])];
-    addAudit("ContentBee", "web", c.outcome === "suggested" ? `Trend check: suggested an extra post “${db.posts.find((p) => p.id === c.postId)?.title ?? ""}” for approval` : `Trend check: no extra post. ${c.text}`);
+    addAudit(BRAND.name, "web", c.outcome === "suggested" ? `Trend check: suggested an extra post “${db.posts.find((p) => p.id === c.postId)?.title ?? ""}” for approval` : `Trend check: no extra post. ${c.text}`);
   };
   const none = (skip: TrendCheckSkip) => {
     record({ outcome: "none", skip, text: TREND_CHECK_WHY[skip], postId: null, trend: null });
@@ -352,7 +353,7 @@ export function runDemoCheck(): { ok: boolean; message: string } {
   post.status = "review";
   db.posts.push(post);
   addNotification("approval_waiting", `Extra post from the trend check: “${post.title}” is written and waiting for your approval`);
-  addAudit("ContentBee", "web", `ContentBee wrote the trend check's extra post “${post.title}” and sent it for approval`);
+  addAudit(BRAND.name, "web", `${BRAND.name} wrote the trend check's extra post “${post.title}” and sent it for approval`);
   record({ outcome: "suggested", skip: null, text: trendCheckTexts.suggested(post.title), postId: post.id, trend: c.title });
   return { ok: true, message: trendCheckTexts.suggested(post.title) };
 }

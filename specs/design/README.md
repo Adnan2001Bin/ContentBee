@@ -1,5 +1,9 @@
 # Design
 
+> **BR1 (2026-12-26):** the product is now TrendBerry. Its logo, colours ("Harbour Teal" with an orange accent) and motif are in
+> [design-system.md](design-system.md) §0–§1, the only current source. Everything below is how F1 and F2 were done and keeps the
+> name and the honey colours of that time.
+
 ## References (UI/UX direction)
 In F1, Claude **researches and chooses the references itself** (6–10 sites or products): design galleries (land-book, godly, saaspo, lapa.ninja, Mobbin, Dribbble) and leading tools in our space (Buffer, Later, Hootsuite, Metricool, Predis, Ocoya and modern AI SaaS sites). Together they must cover the landing page, app shell and dashboard, calendar, post editor with previews, approval inbox and chat, analytics, and onboarding.
 The chosen list, with the reasons, goes in `research-summary.md`.

@@ -199,12 +199,12 @@ const media = (token: string, kind: "image" | "video" = "image") => ({ token: `$
 const fbPost = (key: string, o: Record<string, unknown> = {}) => ({ jobId: jid(), key, body: { kind: "publish" as const, platform: "facebook" as const, account: fbAccount, format: "text" as const, caption: "Fresh honey cake, out of the oven at 9. #honey", media: [] as ReturnType<typeof media>[], mode: "post" as const, ...o } });
 const igPost = (key: string, o: Record<string, unknown> = {}) => ({ jobId: jid(), key, body: { kind: "publish" as const, platform: "instagram" as const, account: igAccount(), format: "image" as const, caption: "Our honey cake, sliced.\nCome by today!", media: [media("photo1")], mode: "post" as const, ...o } });
 
-test("pairs from the popup with the code from ContentBee", async () => {
+test("pairs from the popup with the code from TrendBerry", async () => {
   const popup: Page = await context.newPage();
   await popup.goto(`chrome-extension://${extId}/popup.html`);
-  await expect(popup.locator("#status")).toHaveText("Not connected to ContentBee yet");
-  await expect(popup.locator("#version")).toHaveText("Version 1.0.25");
-  await popup.fill("#code", "CB-WRONG-123");
+  await expect(popup.locator("#status")).toHaveText("Not connected to TrendBerry yet");
+  await expect(popup.locator("#version")).toHaveText("Version 1.0.26");
+  await popup.fill("#code", "TB-WRONG-123");
   await popup.click("#pairButton");
   await expect(popup.locator("#pairMsg")).toContainText("That code is wrong");
   await popup.fill("#code", GOOD_CODE.toLowerCase());
@@ -214,7 +214,7 @@ test("pairs from the popup with the code from ContentBee", async () => {
   await expect(popup.locator("#status")).toHaveText("Connected · ready to post");
   await expect(popup.locator("#workspaces")).toContainText("Bee Bakery");
   const hello = server.received.find((m) => m.t === "hello") as Extract<ClientMsg, { t: "hello" }>;
-  expect(hello).toMatchObject({ v: 1, ext: { version: "1.0.25", browser: "chrome" } });
+  expect(hello).toMatchObject({ v: 1, ext: { version: "1.0.26", browser: "chrome" } });
   await popup.close();
 });
 
@@ -532,7 +532,7 @@ test("(R1) the daily trend page limit stops a read before any page opens; the jo
   await sw.evaluate(() => chrome.storage.local.remove(["cb.trendPages", "cb.trendHard"]));
 });
 
-test("(R1) a checkpoint stops the read at once and holds in this browser until ContentBee says the owner resumed", async () => {
+test("(R1) a checkpoint stops the read at once and holds in this browser until TrendBerry says the owner resumed", async () => {
   scenario.trendStop = true;
   try {
     let from = trendHits.length;
@@ -890,7 +890,7 @@ test("revoked: the extension forgets its token and the popup says it's disconnec
   await expect.poll(() => sw.evaluate(() => chrome.storage.local.get(["cb.token", "cb.status"]).then((r) => `${r["cb.token"] ?? "none"}:${r["cb.status"]}`))).toBe("none:revoked");
   const popup = await context.newPage();
   await popup.goto(`chrome-extension://${extId}/popup.html`);
-  await expect(popup.locator("#status")).toHaveText("Disconnected from ContentBee. Pair again to keep posting.");
+  await expect(popup.locator("#status")).toHaveText("Disconnected from TrendBerry. Pair again to keep posting.");
   await expect(popup.locator("#pairBox")).toBeVisible();
   await popup.close();
 });
@@ -901,7 +901,7 @@ test("an extension older than the server's minimum is told to update and stops r
   await popup.goto(`chrome-extension://${extId}/popup.html`);
   await popup.fill("#code", GOOD_CODE);
   await popup.click("#pairButton");
-  await expect(popup.locator("#status")).toHaveText("Please update the ContentBee extension");
+  await expect(popup.locator("#status")).toHaveText("Please update the TrendBerry extension");
   await expect(popup.locator("#update")).toContainText("version 2.0.0 or newer");
   const hellos = server.received.filter((m) => m.t === "hello").length;
   await popup.waitForTimeout(3_000);

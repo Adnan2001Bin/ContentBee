@@ -190,7 +190,7 @@ describe("applyPlaybook (golden cases)", () => {
     expect(posts.map((p) => p.format)).toEqual(["carousel", "carousel"]);
     expect(posts[0].plan!.playbook!.choices[0]).toMatchObject({ kind: "format", label: "verified" });
   });
-  it("never a Reel without own videos (ContentBee never films); a platform that can't take the format keeps it", () => {
+  it("never a Reel without own videos (TrendBerry never films); a platform that can't take the format keeps it", () => {
     const sig = { platform: "instagram", title: "Instagram Explore", posts: 6, formats: [{ format: "reel", count: 6 }], readAt: "" };
     const { posts } = applyPlaybook([spec(1, "image")], ctx({ signals: [sig], accepts: (_p, f) => f !== "carousel" }));
     expect(posts[0].format).toBe("image");

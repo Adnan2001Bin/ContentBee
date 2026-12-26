@@ -14,6 +14,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { api } from "@/lib/api";
 import { useKind } from "@/lib/kind";
 import { stillOf } from "@/lib/product-art";
+import { BRAND } from "@contentbee/shared/brand";
 import { MEDIA_RULES, mediaError } from "@contentbee/shared/rules/media";
 import type { MediaAsset, ProductImage } from "@contentbee/shared/types";
 
@@ -41,9 +42,9 @@ export function MediaPicker({ onPick, disabled, videos = false, label }: { onPic
       const m = await api.media.upload(file, kind);
       void qc.invalidateQueries({ queryKey: LIBRARY });
       onPick(toImageRef(m));
-      if (kind === "video") toast("Video added", { description: "ContentBee checks it for each platform and posts it as it is.", icon: <Check className="size-4" /> });
+      if (kind === "video") toast("Video added", { description: `${BRAND.name} checks it for each platform and posts it as it is.`, icon: <Check className="size-4" /> });
       // (I1) the owner's photo goes out exactly as uploaded (only its metadata is removed)
-      else toast("Photo added", { description: "ContentBee posts it exactly as you uploaded it.", icon: <Check className="size-4" /> });
+      else toast("Photo added", { description: `${BRAND.name} posts it exactly as you uploaded it.`, icon: <Check className="size-4" /> });
     } catch (e) {
       toast.error((e as Error).message);
     } finally {
@@ -93,11 +94,11 @@ function LibraryDialog({ open, onOpenChange, onPick, videos }: { open: boolean; 
           <div role="radiogroup" aria-label="Photos" className="grid max-h-[50vh] grid-cols-3 gap-2.5 overflow-y-auto p-0.5 sm:grid-cols-4">
             {items.map((im) => (
               <button key={im.id} type="button" role="radio" aria-checked={pick?.id === im.id} aria-label={im.name || (im.kind === "video" ? "Video" : "Photo")} onClick={() => setPick(im)} onDoubleClick={() => onPick(im)}
-                className={cn("relative aspect-square overflow-hidden rounded-md border-2", pick?.id === im.id ? "border-brand-600 shadow-glow" : "border-transparent hover:border-line-strong")}>
+                className={cn("relative aspect-square overflow-hidden rounded-md border-2", pick?.id === im.id ? "border-brand-strong shadow-glow" : "border-transparent hover:border-line-strong")}>
                 {/* eslint-disable-next-line @next/next/no-img-element -- an uploaded photo (signed address) */}
                 {(im.kind !== "video" || stillOf(im)) && <img src={im.thumb ?? im.src ?? ""} alt="" className="size-full object-cover" loading="lazy" />}
                 {im.kind === "video" && <span className="absolute bottom-1.5 left-1.5 grid size-5 place-items-center rounded-full bg-black/60 text-white"><Play className="size-3 fill-current" aria-hidden /><span className="sr-only">Video</span></span>}
-                {pick?.id === im.id && <span className="absolute top-1.5 right-1.5 grid size-5 place-items-center rounded-full bg-brand-600 text-white"><Check className="size-3.5" aria-hidden /></span>}
+                {pick?.id === im.id && <span className="absolute top-1.5 right-1.5 grid size-5 place-items-center rounded-full bg-brand text-brand-on"><Check className="size-3.5" aria-hidden /></span>}
               </button>
             ))}
           </div>

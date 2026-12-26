@@ -16,6 +16,7 @@ import { Segmented } from "@/components/ui/segmented";
 import { api, ApiError } from "@/lib/api";
 import { useSystemSettings } from "@/lib/api/use-system-settings";
 import { modeForArea, readApiModeEnv } from "@/lib/api/real/mode";
+import { BRAND } from "@contentbee/shared/brand";
 import { registry } from "@contentbee/shared/platforms/registry";
 import { enabledPlatformNames } from "@contentbee/shared/rules/registry-text";
 import { PASSWORD_MIN } from "@contentbee/shared/rules/password";
@@ -70,7 +71,7 @@ export function AuthPage({ initialMode }: { initialMode: AuthMode }) {
   }, [members.data, mode]);
 
   useEffect(() => {
-    document.title = `${mode === "signup" ? "Sign up" : "Log in"} · ContentBee`;
+    document.title = `${mode === "signup" ? "Sign up" : "Log in"} · ${BRAND.name}`;
   }, [mode]);
 
   const qc = useQueryClient();
@@ -174,7 +175,7 @@ export function AuthPage({ initialMode }: { initialMode: AuthMode }) {
           </div>
         )}
         <header className="flex items-center gap-2">
-          <Link href="/" aria-label="ContentBee home">
+          <Link href="/" aria-label={`${BRAND.name} home`}>
             <Logo />
           </Link>
           <span className="flex-1" />
@@ -194,7 +195,7 @@ export function AuthPage({ initialMode }: { initialMode: AuthMode }) {
                   if (code.replace(/\s/g, "").length >= 6) twoStep.mutate();
                 }}
               >
-                <ShieldCheck className="mb-3 size-9 text-brand-600" aria-hidden />
+                <ShieldCheck className="mb-3 size-9 text-brand-strong" aria-hidden />
                 <h1 className="font-display text-[30px] leading-[34px] font-bold tracking-[-0.025em] md:text-4xl md:leading-10">Two-step login</h1>
                 <p className="mt-2.5 text-[15px] leading-[22px] text-muted-foreground">Enter the 6-digit code from your authenticator app, or one of your backup codes.</p>
                 {twoStep.error && (
@@ -397,7 +398,7 @@ export function AuthPage({ initialMode }: { initialMode: AuthMode }) {
                   {mode === "signup" && (
                     <div>
                       <label className="flex cursor-pointer items-start gap-2.5 text-sm text-ink-2">
-                        <input type="checkbox" checked={terms} onChange={(e) => setTerms(e.target.checked)} disabled={busy} className="mt-0.5 size-[18px] accent-[var(--brand-500)]" aria-invalid={!!errs.terms || undefined} />
+                        <input type="checkbox" checked={terms} onChange={(e) => setTerms(e.target.checked)} disabled={busy} className="mt-0.5 size-[18px] accent-brand" aria-invalid={!!errs.terms || undefined} />
                         <span>
                           I agree to the{" "}
                           <a className="font-semibold text-brand-text hover:underline" href="#">
@@ -430,7 +431,7 @@ export function AuthPage({ initialMode }: { initialMode: AuthMode }) {
                 </form>
 
                 <p className="mt-6 text-center text-sm text-muted-foreground">
-                  {mode === "login" ? "New to ContentBee? " : "Already have an account? "}
+                  {mode === "login" ? `New to ${BRAND.name}? ` : "Already have an account? "}
                   <button type="button" className="font-semibold text-brand-text hover:underline" onClick={() => setMode(mode === "login" ? "signup" : "login")}>
                     {mode === "login" ? "Create an account" : "Log in"}
                   </button>
@@ -451,7 +452,7 @@ export function AuthPage({ initialMode }: { initialMode: AuthMode }) {
         </main>
 
         <footer className="flex flex-wrap justify-between gap-3 text-xs text-muted-foreground">
-          <span>© 2026 ContentBee</span>
+          <span>© 2026 {BRAND.name}</span>
           <span className="flex gap-3">
             <a href="#" className="hover:text-ink">
               Terms
@@ -526,7 +527,7 @@ function ResendButton({ onResend }: { onResend: () => void }) {
 function MailArt() {
   return (
     <div className="relative mx-auto mb-2 size-28" aria-hidden>
-      <span className="hex-clip animate-hexpop absolute inset-0 bg-brand-tint-2" />
+      <span className="animate-berrypop absolute inset-0 rounded-full bg-brand-tint-2" />
       <span className="absolute inset-0 grid place-items-center text-brand-text">
         <Mail className="size-11" strokeWidth={1.6} />
       </span>
@@ -556,10 +557,10 @@ function BrandPanel() {
   return (
     <aside
       aria-hidden
-      className="sticky top-3 m-3 hidden h-[calc(100dvh-24px)] min-h-[640px] flex-col overflow-hidden rounded-[28px] bg-brand px-12 pt-12 text-brand-on xl:flex dark:border dark:border-line dark:bg-[color-mix(in_srgb,var(--brand-500)_16%,var(--surface))] dark:text-ink"
+      className="sticky top-3 m-3 hidden h-[calc(100dvh-24px)] min-h-[640px] flex-col overflow-hidden rounded-[28px] bg-brand px-12 pt-12 text-brand-on xl:flex dark:border dark:border-line dark:bg-[color-mix(in_srgb,var(--brand)_16%,var(--surface))] dark:text-ink"
     >
-      <div className="hex-bg pointer-events-none absolute inset-0 opacity-90" />
-      <div className="pointer-events-none absolute -right-[220px] -bottom-[260px] size-[640px] rounded-full bg-[radial-gradient(circle,rgb(255_255_255/.45),transparent_65%)] dark:bg-[radial-gradient(circle,color-mix(in_srgb,var(--brand-500)_30%,transparent),transparent_65%)]" />
+      <div className="berry-bg pointer-events-none absolute inset-0 [--berry-dot:rgb(255_255_255/.07)]" />
+      <div className="pointer-events-none absolute -right-[220px] -bottom-[260px] size-[640px] rounded-full bg-[radial-gradient(circle,color-mix(in_srgb,var(--brand-300)_70%,transparent),transparent_65%)] dark:bg-[radial-gradient(circle,color-mix(in_srgb,var(--brand)_30%,transparent),transparent_65%)]" />
       <div className="relative">
         <h2 className="max-w-[460px] font-display text-[40px] leading-[44px] font-bold tracking-[-0.025em]">Marketing that runs itself, with you in charge.</h2>
         <div className="mt-7 flex max-w-[440px] flex-col gap-3.5 text-[15px] font-medium">

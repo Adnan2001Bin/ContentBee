@@ -1,4 +1,5 @@
 import type { PlatformManifest } from "../types";
+import { BRAND } from "../../brand";
 
 /* (LI1, 2026-12-25) LinkedIn: a Company Page the person administers, or their own profile. Its only route is the
    customer's own browser with the ContentBee extension (DECISIONS 2026-12-25); the official API is a later route
@@ -37,7 +38,7 @@ export const manifest: PlatformManifest = {
       video: { ratios: ["1:2.4", "2.4:1"], minSec: 3, maxSec: 600, maxMB: 5120, containers: ["mp4", "webm"], codecs: ["h264", "vp9", "vp8"] },
     },
   },
-  limits: { notes: "LinkedIn may limit how many posts a member or a Page makes in a period; it doesn't say how many. Posts from the browser follow ContentBee's own daily limit per account." },
+  limits: { notes: `LinkedIn may limit how many posts a member or a Page makes in a period; it doesn't say how many. Posts from the browser follow ${BRAND.name}'s own daily limit per account.` },
   oauth: { scopes: ["w_organization_social"], reviewRequired: true },
   cost: { model: "free" },
   apiGaps: ["Documents (PDF carousels)", "Polls", "Tagging people and Pages", "Articles and newsletters", "Events"],

@@ -224,7 +224,7 @@ function Tile({
       aria-pressed={radio ? undefined : on}
       onClick={onClick}
       className={cn(
-        "flex min-h-11 min-w-0 items-center gap-2.5 rounded-md border border-line bg-surface px-3 py-2 text-left text-sm font-medium text-ink-2 transition-colors duration-(--d-fast) outline-none hover:border-line-strong hover:text-ink focus-visible:shadow-glow",
+        "flex min-h-11 min-w-0 items-center gap-2.5 rounded-md border border-line bg-surface px-3 py-2 text-left text-sm font-medium text-ink-2 transition-colors duration-(--d-fast) outline-none hover:border-line-strong hover:text-ink focus-visible:shadow-focus",
         on && "border-brand bg-brand-tint text-ink hover:border-brand",
         center && "justify-center px-2 text-center"
       )}
@@ -254,7 +254,7 @@ function AddOwn({ label, onAdd }: { label: string; onAdd: (v: string) => void })
         type="button"
         onClick={() => setOpen(true)}
         aria-label={label}
-        className="flex min-h-11 items-center justify-center gap-1.5 rounded-md border border-dashed border-line-strong px-3 text-sm font-medium text-muted-foreground transition-colors outline-none hover:border-brand hover:text-ink focus-visible:shadow-glow [&_svg]:size-4"
+        className="flex min-h-11 items-center justify-center gap-1.5 rounded-md border border-dashed border-line-strong px-3 text-sm font-medium text-muted-foreground transition-colors outline-none hover:border-brand hover:text-ink focus-visible:shadow-focus [&_svg]:size-4"
       >
         <Plus aria-hidden />
         Add your own
@@ -270,7 +270,7 @@ function AddOwn({ label, onAdd }: { label: string; onAdd: (v: string) => void })
       aria-label={label}
       placeholder="Type and press Enter"
       maxLength={32}
-      className="min-h-11 w-full min-w-0 rounded-md border border-brand bg-surface px-3 text-sm outline-none focus-visible:shadow-glow"
+      className="min-h-11 w-full min-w-0 rounded-md border border-brand bg-surface px-3 text-sm outline-none focus-visible:shadow-focus"
       onKeyDown={(e) => {
         if (e.key === "Enter") {
           e.preventDefault();

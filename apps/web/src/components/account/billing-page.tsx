@@ -26,6 +26,7 @@ import { ErrorState } from "@/components/ui/states";
 import { api } from "@/lib/api";
 import { useCan, useRegionFmt } from "@/lib/api/hooks";
 import { useSystemSettings } from "@/lib/api/use-system-settings";
+import { BRAND } from "@contentbee/shared/brand";
 import { formatMoney } from "@contentbee/shared/rules/format";
 import { GATE_LABELS, isUpgrade, READ_ONLY_DAYS, trialRefusedText, yearlyOffer } from "@contentbee/shared/rules/billing";
 import type { PlanId } from "@contentbee/shared/types";
@@ -103,7 +104,7 @@ export function BillingPage() {
   if (d.state === "checkout")
     return (
       <>{head}
-        <Card pad="lg" className="hex-bg flex flex-col items-start gap-2">
+        <Card pad="lg" className="berry-bg flex flex-col items-start gap-2">
           <Badge tone="brand">No plan yet</Badge>
           <h2 className="mt-1 font-heading text-3xl font-semibold">{d.trialAvailable ? `Start your ${offer.days}-day free trial` : "Pick a plan"}</h2>
           <p className="text-muted-foreground">{d.trialAvailable ? "Add a card to start. Nothing is charged until the trial ends." : d.trialRefused ? trialRefusedText(d.trialRefused) : "This workspace already had its free trial."}</p>
@@ -148,7 +149,7 @@ export function BillingPage() {
             <p className="mt-2 text-sm"><b className="text-lg tabular-nums">{money(d.price)}</b><span className="text-muted-foreground"> / {yearly ? "year" : "month"}</span></p>
           </div>
           {trial && (
-            <div className="rounded-md border border-brand-200 bg-brand-tint p-3.5 text-sm" role="status">
+            <div className="rounded-md border border-brand-tint-2 bg-brand-tint p-3.5 text-sm" role="status">
               <b className="font-heading text-2xl">{trial.daysLeft} day{trial.daysLeft === 1 ? "" : "s"} left</b> <span className="text-muted-foreground">in your free trial</span>
               <p className="mt-1 text-muted-foreground">{d.billing.cancelAt ? `It ends on ${day(trial.endsOn)}. Nothing will be charged.` : `First charge: ${money(trial.chargeAmount)} on ${day(trial.chargeOn)}. We'll remind you ${new Intl.ListFormat("en", { type: "conjunction" }).format(offer.remindDays.map((n) => `${n} ${n === 1 ? "day" : "days"}`))} before.`}</p>
             </div>
@@ -237,7 +238,7 @@ export function BillingPage() {
         <Card pad="none" className="relative overflow-hidden lg:col-span-2" role="region" aria-labelledby="inv-h">
           <div className="flex flex-wrap items-center justify-between gap-2 p-5 pb-3">
             <div><h2 id="inv-h" className="text-[17px] font-semibold">Invoices</h2><p className="text-sm text-muted-foreground">Receipts in {d.billing.currency}</p></div>
-            <Button size="sm" variant="ghost" disabled={!d.invoices.length} onClick={() => download("contentbee-invoices.csv", ["Invoice,Date,For,Amount,Refunded,Currency,Status", ...d.invoices.map((v) => `${v.id},${v.date},${KIND_LABEL[v.kind ?? "subscription"]},${v.amount},${v.refunded ?? 0},${d.billing.currency},${v.status}`)].join("\n"), "text/csv")}><Download aria-hidden />Download all</Button>
+            <Button size="sm" variant="ghost" disabled={!d.invoices.length} onClick={() => download(`${BRAND.slug}-invoices.csv`, ["Invoice,Date,For,Amount,Refunded,Currency,Status", ...d.invoices.map((v) => `${v.id},${v.date},${KIND_LABEL[v.kind ?? "subscription"]},${v.amount},${v.refunded ?? 0},${d.billing.currency},${v.status}`)].join("\n"), "text/csv")}><Download aria-hidden />Download all</Button>
           </div>
           {d.invoices.length ? (
             <table className="w-full text-sm">
@@ -251,7 +252,7 @@ export function BillingPage() {
                     <td className="px-3 py-2.5 max-sm:hidden">{v.description || KIND_LABEL[v.kind ?? "subscription"]}</td>
                     <td className="px-3 py-2.5 text-right tabular-nums">{money(v.amount)}{refundText(v, money) && <span className="block text-xs text-muted-foreground">{refundText(v, money)}</span>}</td>
                     <td className="px-3 py-2.5 max-sm:hidden"><Badge tone={v.status === "paid" ? "ok" : v.status === "due" ? "warn" : "danger"} dot className="capitalize">{v.status}</Badge></td>
-                    <td className="pr-3 text-right"><Button size="icon-sm" variant="quiet" aria-label={`Download ${v.id}`} onClick={() => download(`${v.id}.txt`, `ContentBee receipt\n${v.id}\nDate: ${v.date}\nFor: ${v.description || KIND_LABEL[v.kind ?? "subscription"]}\nAmount: ${money(v.amount)}\nStatus: ${v.status}\n${v.refunded ? `Refunded: ${money(v.refunded)}\n` : ""}${d.billing.taxNote}\n`)}><FileText aria-hidden /></Button></td>
+                    <td className="pr-3 text-right"><Button size="icon-sm" variant="quiet" aria-label={`Download ${v.id}`} onClick={() => download(`${v.id}.txt`, `${BRAND.name} receipt\n${v.id}\nDate: ${v.date}\nFor: ${v.description || KIND_LABEL[v.kind ?? "subscription"]}\nAmount: ${money(v.amount)}\nStatus: ${v.status}\n${v.refunded ? `Refunded: ${money(v.refunded)}\n` : ""}${d.billing.taxNote}\n`)}><FileText aria-hidden /></Button></td>
                   </tr>
                 ))}
               </tbody>
@@ -305,7 +306,7 @@ function ChangePlan({ open, onOpenChange, data: d, money, day }: { open: boolean
         <div role="radiogroup" aria-label="Plans" className="grid gap-3 sm:grid-cols-3">
           {d.plans.map((x) => (
             <button key={x.id} type="button" role="radio" aria-checked={pick === x.id} onClick={() => setPick(x.id)}
-              className={cn("flex flex-col gap-1.5 rounded-lg border bg-surface p-4 text-left transition-colors", pick === x.id ? "border-brand-600 shadow-glow" : "border-line hover:border-line-strong")}>
+              className={cn("flex flex-col gap-1.5 rounded-lg border bg-surface p-4 text-left transition-colors", pick === x.id ? "border-brand-strong shadow-glow" : "border-line hover:border-line-strong")}>
               <span className="flex items-center justify-between"><b>{x.name}</b>{x.id === cur.id ? <Badge>Current</Badge> : x.popular ? <Badge tone="brand">Popular</Badge> : null}</span>
               <span className="font-heading text-2xl font-semibold tabular-nums">{money(x.id === cur.id && cycle === d.billing.cycle ? d.price : cycle === "year" ? x.year : x.month)}<span className="text-sm font-normal text-muted-foreground"> / {cycle}</span></span>
               <span className="text-xs text-muted-foreground">{x.for}</span>
@@ -341,7 +342,7 @@ function Resubscribe({ open, onOpenChange, data: d, money }: { open: boolean; on
         <Segmented label="Billing cycle" value={cycle} onChange={setCycle} options={[{ value: "month", label: "Monthly" }, { value: "year", label: "Yearly" }]} className="self-start" />
         <div role="radiogroup" aria-label="Plans" className="grid gap-2 sm:grid-cols-3">
           {d.plans.map((x) => (
-            <button key={x.id} type="button" role="radio" aria-checked={pick === x.id} onClick={() => setPick(x.id)} className={cn("flex flex-col rounded-lg border p-3 text-left", pick === x.id ? "border-brand-600 shadow-glow" : "border-line")}>
+            <button key={x.id} type="button" role="radio" aria-checked={pick === x.id} onClick={() => setPick(x.id)} className={cn("flex flex-col rounded-lg border p-3 text-left", pick === x.id ? "border-brand-strong shadow-glow" : "border-line")}>
               <b>{x.name}</b><span className="tabular-nums">{money(cycle === "year" ? x.year : x.month)} / {cycle}</span>
             </button>
           ))}

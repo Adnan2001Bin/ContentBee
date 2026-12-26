@@ -58,7 +58,7 @@ test("a software business connects LinkedIn in onboarding, posts from its own br
     expect(paired.status, JSON.stringify(paired.body)).toBe(200);
     expect(await ext.connect()).toBeTruthy();
     await dialog.getByRole("button", { name: "Find my accounts" }).click({ timeout: 20_000 });
-    const list = dialog.getByRole("list", { name: "Where should ContentBee post?" });
+    const list = dialog.getByRole("list", { name: "Where should TrendBerry post?" });
     await expect(list.getByRole("listitem")).toHaveText([/Plainboard.*Company Page/, /Lena Park.*Personal profile/], { timeout: 20_000 });
     await list.getByRole("button", { name: "Post here: Plainboard" }).click();
     await expect(page.getByRole("dialog").getByText("Plainboard is connected")).toBeVisible();
@@ -69,7 +69,7 @@ test("a software business connects LinkedIn in onboarding, posts from its own br
     await next.click();
     await expect(page.getByRole("heading", { level: 1, name: "Approve posts from your phone" })).toBeVisible();
     await skip.click();
-    await expect(page.getByRole("heading", { level: 1, name: "How much should ContentBee do alone?" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: "How much should TrendBerry do alone?" })).toBeVisible();
     await expect(main.getByRole("radiogroup", { name: "LinkedIn posting mode" }).getByRole("radio", { name: "Approval" })).toHaveAttribute("aria-checked", "true");
     await next.click();
     await expect(page.getByText("Your workspace is ready")).toBeVisible({ timeout: 40_000 });

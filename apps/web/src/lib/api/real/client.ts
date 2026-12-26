@@ -1,5 +1,6 @@
 /* The real HTTP client, built from the shared route contract. Used by the areas that have switched to the real API.
    It sends the session cookie (first-party, same origin) and the active workspace in `X-Workspace`; it never reads or stores a token. */
+import { BRAND } from "@contentbee/shared/brand";
 import { ApiError, ApiErrorBodySchema, codeForStatus, routeById, type RouteDef } from "@contentbee/shared/contract";
 
 export type CallArgs = {
@@ -70,7 +71,7 @@ export function createHttpClient(opts: HttpClientOptions) {
       try {
         res = await (opts.fetch ?? fetch)(buildUrl(opts.baseUrl, route, args), { method: route.method, headers, body, credentials: "include" });
       } catch {
-        throw new ApiError("Can't reach ContentBee. Check your connection and try again.", "network");
+        throw new ApiError(`Can't reach ${BRAND.name}. Check your connection and try again.`, "network");
       }
 
       if (!res.ok) {

@@ -15,7 +15,7 @@ test.describe("own images", () => {
     await page.goto("/app/approvals");
     await expect(page.getByRole("heading", { name: "Approvals" })).toBeVisible();
     await panel(page, (p) => p.getByRole("button", { name: "A post needs a photo" }).click());
-    const asked = page.getByText(/^ContentBee asked for a photo for “(.+)”\.$/);
+    const asked = page.getByText(/^TrendBerry asked for a photo for “(.+)”\.$/);
     await expect(asked).toBeVisible();
     const title = (await asked.textContent())!.match(/“(.+)”/)![1];
 
@@ -45,7 +45,7 @@ test.describe("own images", () => {
   test("the editor: no photo yet asks for one; picking the owner's photo clears it", async ({ page }) => {
     await page.goto("/app/approvals");
     await panel(page, (p) => p.getByRole("button", { name: "A post needs a photo" }).click());
-    const asked = page.getByText(/^ContentBee asked for a photo for “(.+)”\.$/);
+    const asked = page.getByText(/^TrendBerry asked for a photo for “(.+)”\.$/);
     await expect(asked).toBeVisible();
     const title = (await asked.textContent())!.match(/“(.+)”/)![1];
     await page.getByRole("list", { name: "Posts" }).getByRole("button", { name: new RegExp(title) }).click();

@@ -273,10 +273,10 @@ describe("honest wording (A7 browser test)", () => {
     expect(imageLabel({ kind: "framed", fallback: "edge_cut", scene })).toContain("Part of your product reaches the photo's edge, so it's shown framed.");
     expect(imageLabel({ kind: "framed", fallback: "owner_framed", scene })).toMatch(/You chose to show this photo framed/);
   });
-  it("the budget sentence names whose budget: today's, this month's, or ContentBee's shared one", () => {
+  it("the budget sentence names whose budget: today's, this month's, or TrendBerry's shared one", () => {
     expect(imageLabel({ kind: "framed", fallback: "cap", capScope: "day", scene })).toMatch(/^Your product photo.*Today's AI budget for this workspace is used up/);
     expect(imageLabel({ kind: "scene", fallback: "scene_cap", capScope: "month", scene })).toMatch(/This month's AI budget for this workspace is used up, so the background is from our scene library/);
-    expect(imageLabel({ kind: "framed", fallback: "cap", capScope: "global", scene })).toMatch(/ContentBee's shared AI budget is used up/);
+    expect(imageLabel({ kind: "framed", fallback: "cap", capScope: "global", scene })).toMatch(/TrendBerry's shared AI budget is used up/);
     expect(budgetWho(undefined)).toBe("This workspace's AI budget");
   });
   it("the test key's watermark is named only for a cut-out made with it", () => {

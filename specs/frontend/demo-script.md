@@ -1,4 +1,4 @@
-# ContentBee demo script (frontend with mock data)
+# TrendBerry demo script (frontend with mock data)
 
 A click-by-click walkthrough of the whole product, for showing a reviewer or checking the build yourself.
 Everything runs on mock data in the browser: no real accounts, posts, AI or payments. It takes about 15 minutes.
@@ -42,7 +42,7 @@ Everything runs on mock data in the browser: no real accounts, posts, AI or paym
 2. **Rewrite with AI** → Shorter → **Undo**. Add a hashtag. Switch the caption language, **Add language** → **Translate from English**.
 3. Switch the platform version tab: the caption limit and preview change per platform.
 4. Open `/app/studio/c11` and click **Send for approval**: the quality gate lists the problems with one-tap fixes (Use $98, Remove it, Add 1). Fix them and send.
-5. **Upload your own video** (V1, 2026-12-20; ContentBee doesn't make videos): in the editor, Upload → pick an MP4; it plays, the post becomes a Reel and each platform's video checks show (the video studio is off).
+5. **Upload your own video** (V1, 2026-12-20; TrendBerry doesn't make videos): in the editor, Upload → pick an MP4; it plays, the post becomes a Reel and each platform's video checks show (the video studio is off).
 
 ## 6 · Approve: in the app and on Telegram (2 min)
 1. Sidebar → **Telegram**: tap **✅ Approve** on a post in the chat. The "In the app" log shows the change. Try **✏️ Edit** → a quick reply.

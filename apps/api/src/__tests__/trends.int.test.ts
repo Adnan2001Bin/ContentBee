@@ -198,7 +198,7 @@ describe.skipIf(!run)("platform trend signals (R1)", () => {
     await t.as("owner").put("/v1/trends", { on: true, picks: PICKS });
     const x = await browser(t);
     x.handlers.readTrends = (job) =>
-      job.body.kind === "readTrends" && job.body.platform === "instagram" ? { error: { code: "checkpoint", message: "Instagram showed a check, a warning or a login page, so ContentBee stopped reading trends there." } } : { data: { items: [], pages: 1 } };
+      job.body.kind === "readTrends" && job.body.platform === "instagram" ? { error: { code: "checkpoint", message: "Instagram showed a check, a warning or a login page, so TrendBerry stopped reading trends there." } } : { data: { items: [], pages: 1 } };
     expect(await x.connect()).toBeTruthy();
     // the first read is Facebook's competitor (never read, first by key); after the gap Instagram's turn comes
     await until(async () => trendJobs(x).length >= 1 || null);

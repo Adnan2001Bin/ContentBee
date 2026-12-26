@@ -23,6 +23,7 @@ import { qk } from "@/lib/api/hooks";
 import { capital, kindOf } from "@/lib/kind";
 import { imageEngineOn } from "@/lib/own-photo";
 import { modeForArea, readApiModeEnv } from "@/lib/api/real/mode";
+import { BRAND } from "@contentbee/shared/brand";
 import { isOutOfStock, productError } from "@contentbee/shared/rules/brand-kit";
 import { BILLING_LABEL, LINK_LABEL, linkProblem, type KindWords } from "@contentbee/shared/rules/business-kind";
 import { MEDIA_RULES, mediaError } from "@contentbee/shared/rules/media";
@@ -188,7 +189,7 @@ function ProductForm({
           <Alert tone="ai" icon={<Sparkles className="text-ai-ink" />}><b>{w.item.ai.wait}</b> {w.item.ai.waitText}</Alert>
         )}
         {product && oos && (
-          <Alert tone="warn" icon={<PackageX />}><b>Out of stock.</b> ContentBee will not promote it. Add stock to use it in posts again.</Alert>
+          <Alert tone="warn" icon={<PackageX />}><b>Out of stock.</b> {BRAND.name} will not promote it. Add stock to use it in posts again.</Alert>
         )}
         <div>
           <div className="mb-2 flex items-center justify-between">
@@ -347,7 +348,7 @@ function ProductForm({
                 onChange={(e) => setNewTag(e.target.value)}
                 onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); addTag(); } }}
                 onBlur={addTag}
-                className="h-7 w-24 rounded-full border border-line-strong bg-surface px-3 text-[13px] outline-none focus:border-brand-600"
+                className="h-7 w-24 rounded-full border border-line-strong bg-surface px-3 text-[13px] outline-none focus:border-brand-strong"
               />
             </li>
           </ul>

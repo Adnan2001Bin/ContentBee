@@ -17,6 +17,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Logo } from "@/components/ui/misc";
 import { ErrorState } from "@/components/ui/states";
 import { api, ApiError, type OAuthAccount } from "@/lib/api";
+import { BRAND } from "@contentbee/shared/brand";
 import { isSimulatedLogin } from "@contentbee/shared/platforms/errors";
 import { registry } from "@contentbee/shared/platforms/registry";
 import { browserOnly } from "@contentbee/shared/rules/browser-route";
@@ -141,17 +142,17 @@ export function useConnectFlow(opts: {
               <div className="py-2 text-center">
                 <div className="flex items-center justify-center gap-3.5 pb-4" aria-hidden>
                   <Logo markOnly />
-                  <span className="flex gap-1">{[0, 1, 2].map((i) => <i key={i} className="size-1.5 animate-hexpop rounded-full bg-line-strong" style={{ animationDelay: `${i * 0.15}s` }} />)}</span>
+                  <span className="flex gap-1">{[0, 1, 2].map((i) => <i key={i} className="size-1.5 animate-berrypop rounded-full bg-line-strong" style={{ animationDelay: `${i * 0.15}s` }} />)}</span>
                   <PlatformIcon id={oa.pid} size="lg" />
                 </div>
                 <p className="type-lead" role="status">Opening {m.name} so you can log in there…</p>
-                <p className="mt-2 text-sm text-muted-foreground">You log in on {m.name}&apos;s own page. ContentBee never sees your password.</p>
+                <p className="mt-2 text-sm text-muted-foreground">You log in on {m.name}&apos;s own page. {BRAND.name} never sees your password.</p>
               </div>
             )}
             {oa.stage === "back" && (
               <div className="py-4 text-center" role="status">
                 <p className="type-lead">Getting your {isLinkedType(m) ? "accounts" : `${m.accountLabel}s`} from {m.name}…</p>
-                <p className="mt-2 text-sm text-muted-foreground">You logged in on {m.name}&apos;s own page. ContentBee never saw your password.</p>
+                <p className="mt-2 text-sm text-muted-foreground">You logged in on {m.name}&apos;s own page. {BRAND.name} never saw your password.</p>
               </div>
             )}
             {oa.stage === "allow" && (
@@ -164,7 +165,7 @@ export function useConnectFlow(opts: {
                   <div className="mb-4 flex items-center gap-3">
                     <PlatformIcon id={oa.pid} size="md" />
                     <div>
-                      <div className="type-card-title">ContentBee wants to use your {m.name} {m.accountLabel}</div>
+                      <div className="type-card-title">{BRAND.name} wants to use your {m.name} {m.accountLabel}</div>
                       {owner && <div className="type-micro text-muted-foreground">Logged in as {owner.name}</div>}
                     </div>
                   </div>
@@ -177,7 +178,7 @@ export function useConnectFlow(opts: {
             )}
             {oa.stage === "pick" && (
               <>
-                <p className="text-sm text-muted-foreground">{m.name} shows the {isLinkedType(m) ? "accounts" : `${m.accountLabel}s`} you manage. Pick the one ContentBee should post to.</p>
+                <p className="text-sm text-muted-foreground">{m.name} shows the {isLinkedType(m) ? "accounts" : `${m.accountLabel}s`} you manage. Pick the one {BRAND.name} should post to.</p>
                 {oa.accounts.length ? (
                   <div className="flex flex-col gap-2" role="radiogroup" aria-label={`Your ${m.name} ${isLinkedType(m) ? "accounts" : `${m.accountLabel}s`}`}>
                     {oa.accounts.map((a, i) => (
@@ -199,14 +200,14 @@ export function useConnectFlow(opts: {
               <div className="pt-2 pb-1 text-center" role="status">
                 <div className="ob-pop mx-auto mb-3 grid size-16 place-items-center rounded-full bg-ok text-white"><Check className="size-[30px]" strokeWidth={2.8} aria-hidden /></div>
                 <div className="type-section-title">{oa.saved.name} is connected</div>
-                {doneBody ? doneBody(oa.saved, oa.reconnect, oa.back ?? []) : <p className="mt-1 text-sm text-muted-foreground">ContentBee can now post here when you say so.</p>}
+                {doneBody ? doneBody(oa.saved, oa.reconnect, oa.back ?? []) : <p className="mt-1 text-sm text-muted-foreground">{BRAND.name} can now post here when you say so.</p>}
               </div>
             )}
             {oa.stage === "denied" && (
               <div className="flex flex-col items-center gap-2 py-3 text-center" role="alert">
                 <span className="grid size-12 place-items-center rounded-[14px] bg-danger-tint text-danger-ink"><ShieldOff aria-hidden /></span>
                 <div className="type-section-title">Nothing was connected</div>
-                <p className="max-w-[340px] text-sm text-muted-foreground">You didn&apos;t allow access on {m.name}. That&apos;s fine. ContentBee needs permission to post, so try again when you&apos;re ready.</p>
+                <p className="max-w-[340px] text-sm text-muted-foreground">You didn&apos;t allow access on {m.name}. That&apos;s fine. {BRAND.name} needs permission to post, so try again when you&apos;re ready.</p>
               </div>
             )}
             <DialogFooter>

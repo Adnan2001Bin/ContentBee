@@ -1,4 +1,5 @@
 import type { PlatformManifest } from "../types";
+import { BRAND } from "../../brand";
 
 /* First release (Facebook Pages, Graph API v27.0). Values checked against Meta's developer docs on 2026-12-09 and
    again for B8 on 2026-12-13 (Pages API posts/photos/videos, Reels publishing, Page stories, Page post insights).
@@ -32,7 +33,7 @@ export const manifest: PlatformManifest = {
   limits: { notes: "Reels: 30 API posts per 24 hours. Scheduled posts must be 10 minutes to 30 days ahead. Stories: video 3–60 s." },
   oauth: { scopes: ["pages_show_list", "pages_read_engagement", "pages_manage_posts", "read_insights"], reviewRequired: true },
   cost: { model: "free", note: "No per-call fee. Needs App Review and Business Verification." },
-  apiGaps: ["Editing posts made outside ContentBee", "Reusing media from an earlier post in a story", "Music from Facebook's library"],
+  apiGaps: [`Editing posts made outside ${BRAND.name}`, "Reusing media from an earlier post in a story", "Music from Facebook's library"],
   docsCheckedOn: "2026-12-13",
   // (X1) the browser route: what the extension's drivers post (apps/extension/src/drivers/facebook)
   routes: ["api", "browser"],

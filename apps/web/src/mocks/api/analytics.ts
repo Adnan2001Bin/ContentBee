@@ -1,5 +1,6 @@
 /* Mock analytics API additions (F11): results for a period (7, 30 or 90 days), insight undo, and the
    "first week" progress for new workspaces. Numbers are derived from the fixture so every period agrees. */
+import { BRAND } from "@contentbee/shared/brand";
 import { addDays } from "@contentbee/shared/rules/region";
 import type { PlatformId } from "@contentbee/shared/platforms/types";
 import { addAudit, getDb, me, nextId, nowWall } from "../state";
@@ -99,7 +100,7 @@ function relearn(): number {
     else {
       lessons.push({ id, area: d.area, text: d.text, evidence: d.evidence, summary: d.summary, by: "rules", undone: false, createdAt: nowWall(), effect: d.effect } satisfies Lesson);
       added++;
-      addAudit("ContentBee", "web", `Learned 1 lesson from the team's edits and rejections`);
+      addAudit(BRAND.name, "web", `Learned 1 lesson from the team's edits and rejections`);
     }
   }
   return added;
@@ -145,7 +146,7 @@ export const analyticsExtraApi = {
     const mine = platformsInUse(db.accounts.map((a) => a.platform), db.posts.flatMap((p) => p.platforms));
     const platforms = mine.filter((id) => !only?.length || only.includes(id)).map((id) => ({ id, name: registry.manifest(id).name }));
     const csv = await read("page", () => resultsCsv(periodResults(period, only), platforms), () => "");
-    return { blob: new Blob([`\uFEFF${csv}`], { type: "text/csv;charset=utf-8" }), filename: `contentbee-results-${period}-days-${nowWall().slice(0, 10)}.csv` };
+    return { blob: new Blob([`\uFEFF${csv}`], { type: "text/csv;charset=utf-8" }), filename: `${BRAND.slug}-results-${period}-days-${nowWall().slice(0, 10)}.csv` };
   },
   /** (B10) The weekly report as a PDF (built in the browser with the same builder the server uses). */
   reportPdf: async () => {
@@ -154,7 +155,7 @@ export const analyticsExtraApi = {
     const db = getDb();
     const locale = db.workspace.region.locale;
     const bytes = await weeklyReportPdf({ workspace: db.workspace.name, report, kpis: periodResults(7).kpis, value: (k) => kpiValue(k, locale), delta: (k) => kpiDelta(k, locale), madeOn: `Made on ${nowWall().replace("T", " ")}` });
-    return { blob: new Blob([bytes as BlobPart], { type: "application/pdf" }), filename: `contentbee-weekly-report-${nowWall().slice(0, 10)}.pdf` };
+    return { blob: new Blob([bytes as BlobPart], { type: "application/pdf" }), filename: `${BRAND.slug}-weekly-report-${nowWall().slice(0, 10)}.pdf` };
   },
   /** Reverse (or bring back) the plan change an insight made. */
   undoInsight: (index: number, undone = true) =>

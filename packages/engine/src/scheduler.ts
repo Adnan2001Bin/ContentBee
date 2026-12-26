@@ -4,6 +4,7 @@
 import { rebuildIn } from "./analytics";
 import { accountsRepo, auditRepo, automationRepo, membersRepo, notificationsRepo, postsRepo, prefsRepo, publishingRepo, schema, systemRepo, withSystem, withWorkspace, workspacesRepo, type ScopedTx } from "@contentbee/db";
 import { imageEngineOn } from "@contentbee/config";
+import { BRAND } from "@contentbee/shared/brand";
 import { askText, MEDIA_ASK_ACTION, MEDIA_ASK_HOURS, MEDIA_ASK_IDEA_HOURS, postMediaNeed, textPostNote, textPostPlan } from "@contentbee/shared/rules/own-photo";
 import { mergeNotify } from "@contentbee/shared/rules/notify";
 import { can } from "@contentbee/shared/rules/roles";
@@ -116,7 +117,7 @@ export async function browserReminders(e: Engine): Promise<number> {
         const list = (names: string[]) => new Intl.ListFormat(w.locale || lang, { type: "conjunction" }).format(names);
         const text = reminderText({ code, platforms: these.map((m) => m.platform), account: these[0].account, time: fmt.time(instantToWallTime(post.scheduledAt!, region.timezone)), lang, list });
         await notificationsRepo.add(s, { kind: "browser_reminder", text, link: "/app/accounts", at: now });
-        await auditRepo.append(s, { actorMemberId: null, actorLabel: "ContentBee", via: "system", action: REMINDER_ACTION, targetType: "post", targetId: post.id, detail: { what: `Reminded the team to open the browser for “${post.title}”: ${text}`, at } });
+        await auditRepo.append(s, { actorMemberId: null, actorLabel: BRAND.name, via: "system", action: REMINDER_ACTION, targetType: "post", targetId: post.id, detail: { what: `Reminded the team to open the browser for “${post.title}”: ${text}`, at } });
         out.events.push({ type: "notification.created" });
         out.notices.push({ kind: "browser_reminder", postId: post.id, code, platforms: these.map((m) => m.platform), account: these[0].account });
         return true;
@@ -177,7 +178,7 @@ export async function mediaAsks(e: Engine): Promise<number> {
           if (!mergeNotify(prefs?.notify as Parameters<typeof mergeNotify>[0]).media_needed?.inapp) continue;
           await notificationsRepo.add(s, { kind: "media_needed", memberId: m.id, text, link: `/app/studio/${post.id}`, at: now });
         }
-        await auditRepo.append(s, { actorMemberId: null, actorLabel: "ContentBee", via: "system", action: MEDIA_ASK_ACTION, targetType: "post", targetId: post.id, detail: { what: `Asked for ${need.kind === "video" ? "a video" : need.count > 1 ? "photos" : "a photo"} for “${post.title}”`, at } });
+        await auditRepo.append(s, { actorMemberId: null, actorLabel: BRAND.name, via: "system", action: MEDIA_ASK_ACTION, targetType: "post", targetId: post.id, detail: { what: `Asked for ${need.kind === "video" ? "a video" : need.count > 1 ? "photos" : "a photo"} for “${post.title}”`, at } });
         out.events.push({ type: "notification.created" });
         out.notices.push({ kind: "media_needed", postId: post.id });
         return true;

@@ -11,6 +11,7 @@ import { toast } from "sonner";
 import { useConnectFlow } from "@/components/platform/connect-flow";
 import { BrowserRouteSection } from "@/components/publish/browser-route";
 import { backText } from "@/components/platform/browser-connect";
+import { BRAND } from "@contentbee/shared/brand";
 import { browserOnly } from "@contentbee/shared/rules/browser-route";
 import { browserTexts } from "@contentbee/shared/rules/browser-texts";
 import { PlatformIcon } from "@/components/platform/platform-icon";
@@ -67,7 +68,7 @@ export function AccountsPage() {
       <div>
         <div className="text-xs font-semibold tracking-[.08em] text-brand-text uppercase">Publish</div>
         <h1 className="mt-1 font-heading text-[30px] leading-tight font-semibold tracking-tight max-md:text-2xl">Connected accounts</h1>
-        <p className="mt-1 text-muted-foreground">Where ContentBee posts. We never ask for your password.</p>
+        <p className="mt-1 text-muted-foreground">Where {BRAND.name} posts. We never ask for your password.</p>
       </div>
       <div className="flex flex-wrap gap-2">
         <Button variant="ghost" asChild><Link href="/app/queue"><ListChecks aria-hidden />Queue</Link></Button>
@@ -87,9 +88,9 @@ export function AccountsPage() {
       ) : !accounts.data || !ws.data || !fmt ? (
         <div role="status" aria-busy="true" aria-label="Loading accounts" className="grid gap-4 md:grid-cols-2"><Skeleton className="h-72" /><Skeleton className="h-72" /></div>
       ) : !list.some((a) => enabled.some((m) => m.id === a.platform)) ? (
-        <Card pad="lg" className="hex-bg">
+        <Card pad="lg" className="berry-bg">
           <h2 className="text-xl font-semibold">Connect your first account</h2>
-          <p className="mt-2 text-muted-foreground">ContentBee can&apos;t publish until you connect one. It takes a minute.</p>
+          <p className="mt-2 text-muted-foreground">{BRAND.name} can&apos;t publish until you connect one. It takes a minute.</p>
           <div className="mt-4 flex flex-wrap gap-2">{enabled.map((m) => <Button key={m.id} size="lg" variant="ghost" onClick={() => flow.open(m.id)} loading={flow.pending === m.id}><PlatformIcon id={m.id} />Connect {m.name}</Button>)}</div>
         </Card>
       ) : (
@@ -195,8 +196,8 @@ export function AccountsPage() {
             const n = (posts.data ?? []).filter((p) => p.platforms.includes(disc.platform) && ["scheduled", "approved"].includes(p.status) && p.scheduledAt >= fmt.nowWall).length;
             return (
               <>
-                <DialogHeader><DialogTitle>Disconnect {name}?</DialogTitle><DialogDescription>ContentBee will stop posting to {disc.name}. {n} upcoming post{n === 1 ? "" : "s"} will wait until you connect again.</DialogDescription></DialogHeader>
-                <Alert tone="warn" icon={<AlertTriangle />}>Your drafts, plan and results stay in ContentBee. You can reconnect later.</Alert>
+                <DialogHeader><DialogTitle>Disconnect {name}?</DialogTitle><DialogDescription>{BRAND.name} will stop posting to {disc.name}. {n} upcoming post{n === 1 ? "" : "s"} will wait until you connect again.</DialogDescription></DialogHeader>
+                <Alert tone="warn" icon={<AlertTriangle />}>Your drafts, plan and results stay in {BRAND.name}. You can reconnect later.</Alert>
                 <DialogFooter><Button variant="ghost" onClick={() => setDisc(null)}>Keep connected</Button><Button variant="danger" loading={disconnect.isPending} onClick={() => disconnect.mutate(disc.id)}>Disconnect</Button></DialogFooter>
               </>
             );

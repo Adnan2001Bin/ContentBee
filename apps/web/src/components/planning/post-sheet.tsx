@@ -1,6 +1,7 @@
 "use client";
 /* Post details from the calendar: preview per platform, quality score, move (keyboard-friendly), delete with Undo,
    approve, and a link to the studio. */
+import { BRAND } from "@contentbee/shared/brand";
 import { trendPostLine } from "@contentbee/shared/rules/trend-check";
 import { GIVEAWAY_MISSING } from "@contentbee/shared/rules/facts";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -163,7 +164,7 @@ function Body({ p, fmt, products, campaignName, captionLang, bestOf, onClose, on
         {p.note && <Alert tone="info" icon={<Info />}>{p.note}</Alert>}
         {need && (
           <Alert tone="warn" icon={<ImagePlus />} data-testid="needs-photo">
-            <b>{needText(need)}</b> {need.kind === "video" ? "Upload your own video in the editor." : <>Add your own photo: ContentBee posts it exactly as you upload it.{p.status === "review" ? <> {textPost.ok ? <>Or approve it without one: {textPost.note}</> : textPost.note}</> : null}</>}
+            <b>{needText(need)}</b> {need.kind === "video" ? "Upload your own video in the editor." : <>Add your own photo: {BRAND.name} posts it exactly as you upload it.{p.status === "review" ? <> {textPost.ok ? <>Or approve it without one: {textPost.note}</> : textPost.note}</> : null}</>}
           </Alert>
         )}
         {warnings.length > 0 && (
@@ -179,7 +180,7 @@ function Body({ p, fmt, products, campaignName, captionLang, bestOf, onClose, on
           </Alert>
         )}
         {/* (AWP) ContentBee's automatic weekly plan made it (after the weekly research) */}
-        {p.plan?.auto && <p className="flex items-center gap-1.5 text-sm text-ai-ink"><Sparkles className="size-4 shrink-0" aria-hidden /><span><b>Planned by ContentBee</b> automatically after the weekly research.</span></p>}
+        {p.plan?.auto && <p className="flex items-center gap-1.5 text-sm text-ai-ink"><Sparkles className="size-4 shrink-0" aria-hidden /><span><b>Planned by {BRAND.name}</b> automatically after the weekly research.</span></p>}
         {/* (R3) the trend check's extra post (always for a person's approval) */}
         {p.plan?.trend && <p className="flex items-center gap-1.5 text-sm text-ai-ink" data-testid="trend-post"><TrendingUp className="size-4 shrink-0" aria-hidden /><span>{trendPostLine(p.plan.trend)}</span></p>}
         {/* (A9) the week's small experiment: what this post tries (one post is a hint, never proof) */}

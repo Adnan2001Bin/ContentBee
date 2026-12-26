@@ -8,7 +8,7 @@ Secrets (App Secret, tokens) never go into chat, specs or git: only into `.env`.
 
 | Thing | Value |
 |---|---|
-| Meta app | "ContentBee Dev", App ID 2301199320814420, Development mode (Unpublished) |
+| Meta app | "ContentBee Dev" (its name since before BR1; the app's name on Meta is an owner task), App ID 2301199320814420, Development mode (Unpublished) |
 | Use cases | "Manage everything on your Page"; "Manage messaging & content on Instagram" (Instagram API with Facebook Login) |
 | Permissions (all "Ready for testing") | pages_show_list, pages_read_engagement, pages_manage_posts, read_insights, instagram_basic, instagram_content_publish, instagram_manage_insights, business_management |
 | Business portfolio | "Adnan Bin Hossen" (business_id 979555706189102), made by Meta with the app |

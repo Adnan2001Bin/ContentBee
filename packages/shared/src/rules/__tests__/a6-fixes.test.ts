@@ -15,8 +15,8 @@ describe("plural texts (Intl.PluralRules)", () => {
     expect(filledText(1)).toBe("The AI drafted 1 post. It comes to you for approval.");
     expect(filledText(3)).toBe("The AI drafted 3 posts. They come to you for approval.");
     expect(filledText(0)).toBe("Every slot already has a post");
-    expect(plannedText("ContentBee", 1, "for next week")).toMatch(/a new post for next week\. It's an idea for now: open it/);
-    expect(plannedText("ContentBee", 4, "for next week")).toMatch(/4 new posts for next week\. They're ideas for now/);
+    expect(plannedText("TrendBerry", 1, "for next week")).toMatch(/a new post for next week\. It's an idea for now: open it/);
+    expect(plannedText("TrendBerry", 4, "for next week")).toMatch(/4 new posts for next week\. They're ideas for now/);
   });
 });
 

@@ -15,6 +15,7 @@ import { ErrorState } from "@/components/ui/states";
 import { WriteBlockNote } from "@/components/billing/write-guard";
 import { api } from "@/lib/api";
 import { useClock, useMembers, useWorkspace, useWriteBlock } from "@/lib/api/hooks";
+import { BRAND } from "@contentbee/shared/brand";
 import { businessKind } from "@contentbee/shared/rules/business-kind";
 import type { OnboardingDraft } from "@contentbee/shared/types";
 import { BrainPreview, brainProgress } from "./brain-preview";
@@ -138,7 +139,7 @@ function Wizard() {
     const u = new URL(window.location.href);
     u.searchParams.set("step", String(step));
     window.history.replaceState(null, "", u);
-    document.title = `${title} · Set up · ContentBee`;
+    document.title = `${title} · Set up · ${BRAND.name}`;
   }, [step, title]);
 
   const blocked = (n: number): boolean => {
@@ -166,7 +167,7 @@ function Wizard() {
   return (
     <Frame>
       <header className="sticky top-0 z-30 flex flex-wrap items-center gap-3 border-b border-line bg-[color-mix(in_srgb,var(--paper)_84%,transparent)] px-4 py-2.5 backdrop-blur-[16px] md:flex-nowrap md:gap-6 md:px-8 md:py-3.5">
-        <Link href="/" aria-label="ContentBee home" className="rounded-sm"><Logo className="max-lg:[&>span:last-child]:hidden" /></Link>
+        <Link href="/" aria-label={`${BRAND.name} home`} className="rounded-sm"><Logo className="max-lg:hidden" /><Logo markOnly className="lg:hidden" /></Link>
         <nav aria-label="Setup steps" className="flex flex-1 items-center justify-center max-md:hidden">
           <ol className="flex items-center">
             {names.map((s, i) => {
@@ -183,7 +184,7 @@ function Wizard() {
                     aria-label={`Step ${n}: ${s}${st === "done" ? ", done" : ""}`}
                     className={cn("flex items-center gap-2 rounded-sm px-1.5 py-1 text-[13px] font-medium whitespace-nowrap text-muted-foreground hover:text-ink disabled:cursor-default disabled:hover:text-muted-foreground", st === "done" && "text-ink-2", st === "on" && "font-semibold text-ink")}
                   >
-                    <span className={cn("hex-clip grid h-7 w-[26px] place-items-center bg-line-strong text-xs font-bold text-ink-2 transition-colors duration-(--d-base)", st === "done" && "bg-ink text-paper", st === "on" && "bg-brand text-brand-on")}>
+                    <span className={cn("grid size-[26px] place-items-center rounded-full bg-line-strong text-xs font-bold text-ink-2 transition-colors duration-(--d-base)", st === "done" && "bg-ink text-paper", st === "on" && "bg-brand text-brand-on")}>
                       {st === "done" ? <Check className="size-[13px]" strokeWidth={2.6} aria-hidden /> : n}
                     </span>
                     <span className={cn(st !== "on" && "max-xl:hidden")}>{s}</span>

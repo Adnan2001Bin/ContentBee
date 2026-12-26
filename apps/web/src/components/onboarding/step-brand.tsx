@@ -5,6 +5,7 @@ import { cn } from "cn";
 import { sampleLangs } from "@/components/brand/brain-card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { ErrorState } from "@/components/ui/states";
+import { BRAND } from "@contentbee/shared/brand";
 import { languages } from "@contentbee/shared/markets/languages";
 import { sampleProductOf, useToneSamples } from "./brain-preview";
 import { useOb } from "./context";
@@ -18,7 +19,7 @@ export function StepBrand() {
   const product = sampleProductOf(d.products);
   return (
     <>
-      <StepHead step={2} name="Voice" title="How your posts should sound" lead="ContentBee writes every caption in this voice. You can change it later in Business brain." />
+      <StepHead step={2} name="Voice" title="How your posts should sound" lead={`${BRAND.name} writes every caption in this voice. You can change it later in Business brain.`} />
       <Section title="Tone of voice" hint="Try one to see a sample caption.">
         <div className="grid gap-2.5 md:grid-cols-2" role="radiogroup" aria-label="Tone of voice">
           {data.tones.map((t) => {

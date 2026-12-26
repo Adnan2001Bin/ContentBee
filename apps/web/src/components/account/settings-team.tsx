@@ -16,6 +16,7 @@ import { Avatar } from "@/components/ui/misc";
 import { NativeSelect } from "@/components/ui/native-select";
 import { api } from "@/lib/api";
 import { useMe, useRegionFmt } from "@/lib/api/hooks";
+import { BRAND } from "@contentbee/shared/brand";
 import { inSentence } from "@contentbee/shared/rules/region";
 import { ROLES, roleLabel } from "@contentbee/shared/rules/roles";
 import type { Member, PlanId, Role } from "@contentbee/shared/types";
@@ -122,13 +123,13 @@ function InviteDialog({ open, onOpenChange, left, seats }: { open: boolean; onOp
             <div role="radiogroup" aria-label="Role" className="flex flex-col gap-2">
               {ROLES.filter((r) => r.id !== "owner").map((r) => (
                 <button key={r.id} type="button" role="radio" aria-checked={role === r.id} onClick={() => setRole(r.id as Assignable)}
-                  className={cn("rounded-md border p-3 text-left text-sm transition-colors", role === r.id ? "border-brand-600 bg-brand-tint/40" : "border-line hover:border-line-strong")}>
+                  className={cn("rounded-md border p-3 text-left text-sm transition-colors", role === r.id ? "border-brand-strong bg-brand-tint/40" : "border-line hover:border-line-strong")}>
                   <b className="block">{r.label}</b><span className="text-muted-foreground">{r.body}</span>
                 </button>
               ))}
             </div>
           </fieldset>
-          <label className="flex items-start gap-2.5 text-sm"><input type="checkbox" checked={tg} onChange={(e) => setTg(e.target.checked)} className="mt-0.5 size-4 accent-[var(--brand-600)]" />Also send a Telegram link so they can approve from their phone</label>
+          <label className="flex items-start gap-2.5 text-sm"><input type="checkbox" checked={tg} onChange={(e) => setTg(e.target.checked)} className="mt-0.5 size-4 accent-brand" />Also send a Telegram link so they can approve from their phone</label>
           {err && <p role="alert" className="text-sm text-danger-ink">{err}</p>}
         </form>
         <DialogFooter><Button variant="ghost" onClick={() => onOpenChange(false)}>Cancel</Button><Button type="submit" form="invite" loading={invite.isPending} disabled={!email.trim()}><Send aria-hidden />Send invite</Button></DialogFooter>
@@ -156,12 +157,12 @@ export function TelegramTab({ members }: { members: Member[] }) {
   const linked = members.filter((m) => m.telegramLinked).length;
   const link = (m: Member, on: boolean) => teamWrite(api.members.setTelegram(m.id, on)).then(() => toast(on ? `${m.name} linked Telegram` : `${m.name} unlinked Telegram`, { icon: <Send className="size-4" /> }), (e: Error) => toast.error(e.message));
   const sim = api.telegram.simulator; // the real bot: each person gets their own code on the Telegram page
-  const code = (m: Member) => `BEE-${String(1000 + ((m.id.split("").reduce((n, ch) => n * 31 + ch.charCodeAt(0), 7) >>> 0) % 9000))}`;
+  const code = (m: Member) => `${BRAND.code}-${String(1000 + ((m.id.split("").reduce((n, ch) => n * 31 + ch.charCodeAt(0), 7) >>> 0) % 9000))}`;
   return (
     <Section title="Telegram" sub="Approve posts from Telegram. Each person links their own." action={<Button size="sm" variant="ghost" asChild><Link href="/app/telegram">{sim ? "Simulator" : "Telegram page"}</Link></Button>}>
       <div className="flex flex-wrap items-center gap-3 rounded-md bg-sunken p-3.5">
         <span className="grid size-9 place-items-center rounded-full bg-info-tint text-info-ink"><Send className="size-4" aria-hidden /></span>
-        <span className="min-w-0 flex-1 text-sm"><b className="block">ContentBee bot is ready</b><span className="text-muted-foreground">{linked} of {members.length} people linked</span></span>
+        <span className="min-w-0 flex-1 text-sm"><b className="block">{BRAND.name} bot is ready</b><span className="text-muted-foreground">{linked} of {members.length} people linked</span></span>
         <Badge tone="ok" dot>Working</Badge>
       </div>
       <ul className="flex flex-col gap-3">

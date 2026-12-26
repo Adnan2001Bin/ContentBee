@@ -2,6 +2,7 @@
    Switching is client-side (the web app sends another X-Workspace); the API checks membership on every request. */
 import { billingRepo, membersRepo, systemRepo, withSystem, withWorkspace, workspacesRepo } from "@contentbee/db";
 import { uuidv7 } from "@contentbee/config";
+import { BRAND } from "@contentbee/shared/brand";
 import { instantToWallTime } from "@contentbee/shared/rules/format";
 import { initialsOf, workspaceLabel } from "@contentbee/shared/rules/initials";
 import { guessCaptionLanguage } from "@contentbee/shared/rules/region-guess";
@@ -127,8 +128,9 @@ export async function create(deps: ServiceDeps, ctx: WorkspaceCtx, input: Client
       kind: "invite",
       to: approver,
       subject: `${ctx.member.label} invited you to approve posts for ${name}`,
-      text: `${ctx.member.label} invited you to approve ${name}'s posts on ContentBee.\n\nOpen this link within ${INVITE_DAYS} days to join:\n\n${link}`,
+      text: `${ctx.member.label} invited you to approve ${name}'s posts on ${BRAND.name}.\n\nOpen this link within ${INVITE_DAYS} days to join:\n\n${link}`,
       link,
+      button: "Accept the invite",
     });
   }
   return ws;

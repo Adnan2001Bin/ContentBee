@@ -6,6 +6,7 @@ import type { Clock } from "@contentbee/config";
 import type { ObjectStore, Scanner } from "@contentbee/media";
 import type { Engine } from "@contentbee/engine";
 import type { Bot } from "@contentbee/telegram";
+import { BRAND } from "@contentbee/shared/brand";
 import type { SwitchId } from "@contentbee/shared/rules/system-settings";
 import type { EmailSender } from "../email";
 import type { WorkspaceCtx } from "../plugins/contract";
@@ -56,7 +57,7 @@ export type AuditVia = "web" | "telegram" | "ai" | "autopilot" | "system";
 export function audit(s: ScopedTx, ctx: Partial<Pick<WorkspaceCtx, "member">>, action: string, what: string, target?: { type: string; id: string }, via: AuditVia = "web", extra: Record<string, unknown> = {}) {
   return auditRepo.append(s, {
     actorMemberId: ctx.member?.id ?? null,
-    actorLabel: ctx.member?.label ?? "ContentBee",
+    actorLabel: ctx.member?.label ?? BRAND.name,
     via,
     action,
     targetType: target?.type ?? null,

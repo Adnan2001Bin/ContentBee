@@ -15,6 +15,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { api } from "@/lib/api";
 import { qk, useProducts, useWorkspace } from "@/lib/api/hooks";
 import { KIND_ICON, kindOf } from "@/lib/kind";
+import { BRAND } from "@contentbee/shared/brand";
 import { workspaceLabel } from "@contentbee/shared/rules/initials";
 import type { Workspace } from "@contentbee/shared/types";
 import { KitTab } from "./kit-tab";
@@ -100,7 +101,7 @@ export function BrandPage() {
     <div className="animate-[page-in_var(--d-base)_var(--ease-enter)]">
       <div className="type-eyebrow mb-1">Business brain</div>
       <PageHeader
-        title={ws.data ? `Everything ContentBee knows about ${workspaceLabel(ws.data.name, { fallback: "your business" })}` : "Business brain"}
+        title={ws.data ? `Everything ${BRAND.name} knows about ${workspaceLabel(ws.data.name, { fallback: "your business" })}` : "Business brain"}
         sub="The AI reads this before writing any post."
         actions={block
           ? <span className="flex items-center gap-1.5 text-sm text-muted-foreground" role="status" title={block}><Lock className="size-4" aria-hidden />Changes are off</span>
@@ -115,7 +116,7 @@ export function BrandPage() {
             <TabsTrigger value="products" data-tab="products">
               <KindIcon aria-hidden />
               {words.name}
-              {products.data && <span className="grid h-[18px] min-w-[18px] place-items-center rounded-full bg-sunken px-1 text-[10.5px] font-bold text-ink-2 tabular-nums group-data-[state=active]:bg-brand">{products.data.length}</span>}
+              {products.data && <span className="grid h-[18px] min-w-[18px] place-items-center rounded-full bg-sunken px-1 text-[10.5px] font-bold text-ink-2 tabular-nums group-data-[state=active]:bg-brand group-data-[state=active]:text-brand-on">{products.data.length}</span>}
             </TabsTrigger>
           </TabsList>
           {/* the tabs lay themselves out by their own width (@4xl), not the screen's: the card takes part of it */}

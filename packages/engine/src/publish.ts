@@ -4,6 +4,7 @@
    adapter gets the job's idempotency key, and after a crash between "publish called" and "result saved" the next run
    asks the platform (`findExisting`) before it publishes again. */
 import { imageEngineOn } from "@contentbee/config";
+import { BRAND } from "@contentbee/shared/brand";
 import { isVideoFormat } from "@contentbee/shared/rules/own-video";
 import { accountsRepo, auditRepo, mediaRepo, notificationsRepo, postsRepo, publishingRepo, schema, withWorkspace, workspacesRepo, type ScopedTx } from "@contentbee/db";
 import { renderFor, type PostImage } from "@contentbee/shared/rules/images";
@@ -62,7 +63,7 @@ export async function flush(e: Pick<Engine, "events" | "queue" | "log"> & { noti
 }
 
 function audit(s: ScopedTx, what: string, target: { type: string; id: string }, via: "system" | "autopilot" = "system") {
-  return auditRepo.append(s, { actorMemberId: null, actorLabel: "ContentBee", via, action: "publishing", targetType: target.type, targetId: target.id, detail: { what } });
+  return auditRepo.append(s, { actorMemberId: null, actorLabel: BRAND.name, via, action: "publishing", targetType: target.type, targetId: target.id, detail: { what } });
 }
 
 /* =====================================================================================
@@ -290,7 +291,7 @@ export async function platformPost(h: Here, post: Post, platform: string, smalle
 }
 
 /** (AD1) The note of a job that met a suspended workspace. */
-export const SUSPENDED_NOTE = "Not published: ContentBee support suspended this workspace.";
+export const SUSPENDED_NOTE = `Not published: ${BRAND.support} suspended this workspace.`;
 
 /** Runs one publish job to its end (published, failed, on hold) or to its next retry. Called by the BullMQ worker. */
 export async function runPublishJob(e: Engine, ref: PublishRef): Promise<RunResult> {

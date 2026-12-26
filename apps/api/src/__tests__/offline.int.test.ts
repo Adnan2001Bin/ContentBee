@@ -105,7 +105,7 @@ describe.skipIf(!run)("offline safety (R0)", () => {
       expect(await browserReminders(h.engine.e)).toBeGreaterThanOrEqual(1);
       const n = await notes(t.ws.id);
       expect(n).toHaveLength(1);
-      expect(n[0].text).toMatch(/^Open Chrome or Brave with the ContentBee extension on your computer so your .+ post on Facebook can go out\.$/);
+      expect(n[0].text).toMatch(/^Open Chrome or Brave with the TrendBerry extension on your computer so your .+ post on Facebook can go out\.$/);
       const tg = h.tg.to(t.chat).map((m) => m.text).filter((x) => x.startsWith("⏰"));
       expect(tg).toHaveLength(1);
       expect(tg[0]).toContain("Facebook");
@@ -191,7 +191,7 @@ describe.skipIf(!run)("offline safety (R0)", () => {
       expect(at - h.clock.now().getTime()).toBeGreaterThanOrEqual(60 * 60_000);
       expect(out.post.scheduledAt).toMatch(/T\d\d:00$/);
       // (I1) an ask for the post's photo in between (a message, not a change) keeps the repeat answering
-      await withWorkspace(h.db.db, t.ws.id, (s) => auditRepo.append(s, { actorMemberId: null, actorLabel: "ContentBee", via: "system", action: "post.media_asked", targetType: "post", targetId: post.id, detail: { what: "Asked for a photo", at: out.post.scheduledAt } }));
+      await withWorkspace(h.db.db, t.ws.id, (s) => auditRepo.append(s, { actorMemberId: null, actorLabel: "TrendBerry", via: "system", action: "post.media_asked", targetType: "post", targetId: post.id, detail: { what: "Asked for a photo", at: out.post.scheduledAt } }));
       expect((await t.as("owner").post(`/v1/posts/${post.id}/missed`, { choice: "next_time" })).statusCode).toBe(200);
     }, 90_000);
 

@@ -3,6 +3,7 @@
    caption snippet (mentions removed), its hashtags, a sound name and its time: never who liked or commented, never
    comment text, never other people's profile data. Any check, warning, login page or block stops the read at once
    ("checkpoint"), and ContentBee stops trend reading on that platform until the owner resumes it. */
+import { BRAND } from "@contentbee/shared/brand";
 import { cleanSnippet, cleanSound, hashtagsIn, stopSign } from "@contentbee/shared/rules/trend-page";
 import { DriverError, sleep } from "./common";
 
@@ -30,7 +31,7 @@ function stopText(skip?: string): string {
 /** Stops the read when the page is a check, warning, login page or block. */
 export function checkStop(name: string, skip?: string): void {
   const sign = stopSign(location.pathname + location.search, stopText(skip));
-  if (sign) throw new DriverError("checkpoint", `${name} showed a check, a warning or a login page, so ContentBee stopped reading trends there. Open ${name} in this browser, finish what it asks, then press Resume in ContentBee (Settings → Trend reading).`);
+  if (sign) throw new DriverError("checkpoint", `${name} showed a check, a warning or a login page, so ${BRAND.name} stopped reading trends there. Open ${name} in this browser, finish what it asks, then press Resume in ${BRAND.name} (Settings → Trend reading).`);
 }
 
 /** One post as kept (every field cleaned here, and again on the server). */

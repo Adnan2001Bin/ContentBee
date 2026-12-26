@@ -94,10 +94,10 @@ test.describe("analytics", () => {
     await expect(kpi(page, "Reach")).toBeVisible();
     const dl = page.waitForEvent("download");
     await page.getByRole("button", { name: "Export" }).click();
-    expect((await dl).suggestedFilename()).toBe("contentbee-results-30-days-2026-04-06.csv");
+    expect((await dl).suggestedFilename()).toBe("trendberry-results-30-days-2026-04-06.csv");
     const pdf = page.waitForEvent("download");
     await page.getByRole("button", { name: "Weekly report" }).click();
-    expect((await pdf).suggestedFilename()).toBe("contentbee-weekly-report-2026-04-06.pdf");
+    expect((await pdf).suggestedFilename()).toBe("trendberry-weekly-report-2026-04-06.pdf");
     // the "downloaded" toast sits over the scenario button on phones: wait for it to go
     await expect(page.locator("[data-sonner-toast]")).toHaveCount(0, { timeout: 10_000 });
 

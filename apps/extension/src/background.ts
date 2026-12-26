@@ -2,6 +2,7 @@
    token rotation, update/revoke), the job queue, and the popup's buttons. Chrome ≥ 116 keeps a service worker alive
    while WebSocket messages flow within 30 s, so the heartbeat (20 s) keeps it running while paired; an alarm every
    minute reconnects after Chrome stopped it anyway. */
+import { BRAND } from "@contentbee/shared/brand";
 import {
   CLOSE,
   HEARTBEAT_MS,
@@ -164,7 +165,7 @@ async function pair(code: string, deviceName: string): Promise<{ ok: true; works
       body: JSON.stringify({ code: code.trim(), deviceName: deviceName.trim().slice(0, 60) || "My browser", browser: await browserName(), extVersion: __VERSION__, v: PROTOCOL_VERSION }),
     });
   } catch {
-    return { ok: false, message: chrome.i18n.getMessage("errNoServer") || "ContentBee couldn't be reached. Check your internet and try again." };
+    return { ok: false, message: chrome.i18n.getMessage("errNoServer") || `${BRAND.name} couldn't be reached. Check your internet and try again.` };
   }
   const body = (await res.json().catch(() => null)) as unknown;
   if (!res.ok) {

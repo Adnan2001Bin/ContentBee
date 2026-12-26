@@ -68,7 +68,7 @@ export function LineChart({ series, labels, fmtValue, markers = [], label, heigh
         </ul>
       )}
       {width > 0 && (
-        <svg width={w} height={height} role="img" aria-label={`${label}. Use the arrow keys to read each point.`} tabIndex={0} className="block overflow-visible outline-none focus-visible:rounded-md focus-visible:shadow-glow"
+        <svg width={w} height={height} role="img" aria-label={`${label}. Use the arrow keys to read each point.`} tabIndex={0} className="block overflow-visible outline-none focus-visible:rounded-md focus-visible:shadow-focus"
           onPointerMove={(e) => pick(e.clientX, e.currentTarget)} onPointerLeave={() => setHover(null)}
           onKeyDown={(e) => {
             if (e.key === "ArrowRight" || e.key === "ArrowLeft") { e.preventDefault(); setHover((h) => Math.max(0, Math.min(n - 1, (h ?? (e.key === "ArrowRight" ? -1 : n)) + (e.key === "ArrowRight" ? 1 : -1)))); }
@@ -140,10 +140,10 @@ export function TableView({ caption, head, rows }: { caption: string; head: stri
 /** 7 × 24 scores (0–100). Rows are already in display order; `hours` picks the columns shown. */
 export function Heatmap({ rows, rowLabels, hours, hourLabel, label }: { rows: number[][]; rowLabels: string[]; hours: number[]; hourLabel: (h: number) => string; label: string }) {
   const [tip, setTip] = useState<{ r: number; h: number } | null>(null);
-  const shade = (v: number) => `color-mix(in oklab, var(--brand-600) ${Math.round(8 + (v / 100) * 88)}%, var(--sunken))`;
+  const shade = (v: number) => `color-mix(in oklab, var(--brand-strong) ${Math.round(8 + (v / 100) * 88)}%, var(--sunken))`;
   return (
     <div className="relative">
-      <div className="overflow-x-auto rounded-md pb-1 outline-none focus-visible:shadow-glow" role="img" aria-label={label} tabIndex={0} onPointerLeave={() => setTip(null)}>
+      <div className="overflow-x-auto rounded-md pb-1 outline-none focus-visible:shadow-focus" role="img" aria-label={label} tabIndex={0} onPointerLeave={() => setTip(null)}>
         <div className="grid min-w-[560px] gap-[2px]" style={{ gridTemplateColumns: `76px repeat(${hours.length}, minmax(0, 1fr))` }}>
           {rows.map((r, ri) => (
             <div key={ri} className="contents">

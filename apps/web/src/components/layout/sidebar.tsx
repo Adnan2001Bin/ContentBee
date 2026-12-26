@@ -59,7 +59,7 @@ function NavLink({ item, active, count }: { item: NavItem; active: boolean; coun
       aria-current={active ? "page" : undefined}
       className={cn(
         "flex h-[34px] items-center gap-2.5 rounded-sm px-2.5 text-sm font-medium text-ink-2 transition-colors duration-(--d-fast) hover:bg-sunken hover:text-ink max-lg:justify-center max-lg:px-0",
-        active && "bg-surface font-semibold text-ink shadow-[var(--sh-xs),inset_0_0_0_1px_var(--line)] [&>svg]:text-brand-600 dark:[&>svg]:text-brand-400"
+        active && "bg-surface font-semibold text-ink shadow-[var(--sh-xs),inset_0_0_0_1px_var(--line)] [&>svg]:text-brand-strong"
       )}
     >
       <Icon className="size-[18px] shrink-0" strokeWidth={1.75} aria-hidden />

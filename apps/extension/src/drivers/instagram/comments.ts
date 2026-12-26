@@ -8,6 +8,7 @@ import { click, DriverError, uiLang, find, isEnabled, pageText, prefixOf, waitFo
 import { guardIdentity, identityOf, keepComment, nextOrDone, replyShows, sameComment, sameName, sendReply, squash, typeReply, type CommentOut, type CommentsData, type PostReplyBody, type ReadCommentsBody } from "../comments-common";
 import { checkStop } from "../trend-common";
 import { INSTAGRAM, type InstagramSelectors } from "./selectors";
+import { BRAND } from "@contentbee/shared/brand";
 
 export const DRIVER_VERSION = "instagram.comments@2";
 
@@ -20,8 +21,8 @@ function commentsPage(): InstagramSelectors {
   const sel = INSTAGRAM[uiLang()];
   if (!sel) throw new DriverError("unsupported_language", "Instagram is set to a language the extension can't read yet. Switch Instagram to English and try again.");
   checkStop("Instagram", CAPTION_SKIP);
-  if (sel.blockedUrl.test(location.pathname)) throw new DriverError("checkpoint", "Instagram is asking for a security check, so ContentBee stopped reading there. Open Instagram, finish what it asks, then press Resume in ContentBee.");
-  if (document.querySelector(sel.loginPassword)) throw new DriverError("not_logged_in", "You're not logged in to Instagram in this browser, so ContentBee stopped reading there. Log in, then press Resume in ContentBee.");
+  if (sel.blockedUrl.test(location.pathname)) throw new DriverError("checkpoint", `Instagram is asking for a security check, so ${BRAND.name} stopped reading there. Open Instagram, finish what it asks, then press Resume in ${BRAND.name}.`);
+  if (document.querySelector(sel.loginPassword)) throw new DriverError("not_logged_in", `You're not logged in to Instagram in this browser, so ${BRAND.name} stopped reading there. Log in, then press Resume in ${BRAND.name}.`);
   return sel;
 }
 

@@ -9,6 +9,7 @@ import { cn } from "cn";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { api } from "@/lib/api";
+import { BRAND } from "@contentbee/shared/brand";
 import type { ContentItem } from "@contentbee/shared/types";
 import { videoInUse } from "@contentbee/shared/rules/posts";
 import { durationText, shapeName } from "@contentbee/shared/rules/own-video";
@@ -28,7 +29,7 @@ export function postVideo(p: Partial<Pick<ContentItem, "media" | "video">>): Pla
     src: own.src,
     ...(own.thumb ? { coverSrc: own.thumb } : {}),
     mediaId: own.id,
-    label: `Your own video${own.seconds ? ` · ${durationText(own.seconds)}` : ""}${own.width && own.height ? ` · ${shapeName(own.width, own.height)}` : ""}. ContentBee posts it as you uploaded it.`,
+    label: `Your own video${own.seconds ? ` · ${durationText(own.seconds)}` : ""}${own.width && own.height ? ` · ${shapeName(own.width, own.height)}` : ""}. ${BRAND.name} posts it as you uploaded it.`,
     ...(own.width ? { width: own.width } : {}),
     ...(own.height ? { height: own.height } : {}),
     ...(own.seconds ? { seconds: own.seconds } : {}),

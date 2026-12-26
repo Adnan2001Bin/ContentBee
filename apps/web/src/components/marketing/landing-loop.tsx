@@ -8,6 +8,7 @@ import { ResearchLabel, StatusBadge } from "@/components/post/status-badge";
 import { Bubble, InlineKeyboard } from "@/components/telegram/phone";
 import { Badge } from "@/components/ui/badge";
 import { PublishTracker, ScoreRing } from "@/components/ui/score-ring";
+import { BRAND } from "@contentbee/shared/brand";
 import { formatNumber } from "@contentbee/shared/rules/format";
 import { registry } from "@contentbee/shared/platforms/registry";
 import { PreviewBubble } from "./landing-hero";
@@ -18,13 +19,13 @@ import { SectionHead } from "./site-shell";
 type Step = { t: string; d: (s: Showcase | null) => string; url: string; body: (s: Showcase) => ReactNode };
 
 const TONES = ["Friendly", "Elegant", "Playful", "Professional"];
-const MIX_COLORS = ["var(--brand)", "var(--ai)", "var(--info)", "var(--teal)", "var(--slate)"];
+const MIX_COLORS = ["var(--brand)", "var(--ai)", "var(--info)", "var(--spark)", "var(--slate)"];
 
 
 const STEPS: Step[] = [
   {
     t: "Set up",
-    d: () => "Tell ContentBee about your shop, your tone and your products. Connect your accounts without giving us a password. About 6 minutes.",
+    d: () => `Tell ${BRAND.name} about your shop, your tone and your products. Connect your accounts without giving us a password. About 6 minutes.`,
     url: "brand",
     body: (s) => {
       const ws = s.workspace;
@@ -312,7 +313,7 @@ const STEPS: Step[] = [
 function Screen({ s, step }: { s: Showcase; step: Step }) {
   return (
     <div className="win">
-      <WinBar url={`app.contentbee.example/${step.url}`} />
+      <WinBar url={`${BRAND.domain}/app/${step.url}`} />
       <div className="scr-body">{step.body(s)}</div>
     </div>
   );
@@ -348,7 +349,7 @@ export function WeeklyLoop() {
           eyebrow="How it works"
           title="One loop, every week."
           tone="It gets better each time."
-          lead="Set it up once in about 6 minutes. After that, ContentBee runs the week and checks with you before anything goes out."
+          lead={`Set it up once in about 6 minutes. After that, ${BRAND.name} runs the week and checks with you before anything goes out.`}
         />
         <div className="loop-grid">
           <ol>
@@ -365,7 +366,7 @@ export function WeeklyLoop() {
                   onClick={() => pick(i)}
                 >
                   <span className="flex items-center gap-3">
-                    <span className="hexn">{i + 1}</span>
+                    <span className="stepn">{i + 1}</span>
                     <span className="type-h3 text-[26px] leading-8">{s.t}</span>
                   </span>
                   <span className="lstep-d block max-w-[420px]">{s.d(d)}</span>
@@ -412,7 +413,7 @@ export function WeeklyLoop() {
           {STEPS.map((s, i) => (
             <div key={s.t} className="lcard">
               <div className="flex items-center gap-3">
-                <span className="hexn">{i + 1}</span>
+                <span className="stepn">{i + 1}</span>
                 <h3 className="type-h3">{s.t}</h3>
               </div>
               <p className="min-h-[54px] text-sm text-ink-2">{s.d(d)}</p>

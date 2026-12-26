@@ -1,7 +1,7 @@
-/* ContentBee blueprint — shared behaviour: decisions, notes, edit mode, export. */
+/* TrendBerry blueprint — shared behaviour: decisions, notes, edit mode, export. */
 (function(){
 "use strict";
-var KEY = "contentbee-blueprint-v1";
+var KEY = "contentbee-blueprint-v1"; // the first name: choices already saved in a browser stay
 var PAGE = document.body.dataset.page || "page";
 var D = window.CB_DECISIONS || [];
 var DMAP = {}; D.forEach(function(d){ DMAP[d.id] = d; });
@@ -133,7 +133,7 @@ function revertPageEdits(){
 function groups(){ var g=[], m={}; D.forEach(function(d){ if(!m[d.group]){ m[d.group]=[]; g.push(d.group);} m[d.group].push(d); }); return {order:g, map:m}; }
 function buildMarkdown(){
   var L=[], now=new Date();
-  L.push("# ContentBee — blueprint decisions & notes");
+  L.push("# TrendBerry — blueprint decisions & notes");
   L.push("");
   L.push("Exported: "+now.toISOString().slice(0,16).replace("T"," "));
   L.push("");
@@ -175,10 +175,10 @@ function download(name, text, type){
 }
 function exportMd(){ download("blueprint-decisions.md", buildMarkdown(), "text/markdown"); toast("Saved blueprint-decisions.md — put it in docs/decisions/"); }
 function copyMd(){ var t=buildMarkdown(); (navigator.clipboard?navigator.clipboard.writeText(t):Promise.reject()).then(function(){toast("Copied — paste it to Claude");},function(){ var ta=document.createElement("textarea"); ta.value=t; document.body.appendChild(ta); ta.select(); document.execCommand("copy"); ta.remove(); toast("Copied — paste it to Claude"); }); }
-function exportJson(){ download("contentbee-blueprint-backup.json", JSON.stringify(S,null,2), "application/json"); toast("Backup saved"); }
+function exportJson(){ download("trendberry-blueprint-backup.json", JSON.stringify(S,null,2), "application/json"); toast("Backup saved"); }
 function importJson(){
   var i=document.createElement("input"); i.type="file"; i.accept=".json,application/json";
-  i.onchange=function(){ var f=i.files[0]; if(!f) return; var r=new FileReader(); r.onload=function(){ try{ var s=JSON.parse(r.result); if(s.v!==1) throw 0; S=s; save(); toast("Imported — reloading"); setTimeout(function(){location.reload();},600);}catch(e){ alert("Not a ContentBee backup file."); } }; r.readAsText(f); };
+  i.onchange=function(){ var f=i.files[0]; if(!f) return; var r=new FileReader(); r.onload=function(){ try{ var s=JSON.parse(r.result); if(s.v!==1) throw 0; S=s; save(); toast("Imported — reloading"); setTimeout(function(){location.reload();},600);}catch(e){ alert("Not a TrendBerry backup file."); } }; r.readAsText(f); };
   i.click();
 }
 
@@ -218,7 +218,7 @@ function refreshCounts(){
 function buildTopbar(){
   var pages=[["index","Overview"],["architecture","Architecture"],["wireframes","Wireframes"],["decisions","Decisions"]];
   var bar=document.createElement("header"); bar.className="topbar";
-  bar.innerHTML='<a class="brand" href="index.html"><span class="hex"></span>ContentBee</a><nav class="nav">'+
+  bar.innerHTML='<a class="brand" href="index.html"><span class="mark"></span>TrendBerry</a><nav class="nav">'+
     pages.map(function(p){ return '<a href="'+p[0]+'.html" class="'+(PAGE===p[0]?"on":"")+'">'+p[1]+(p[0]==="decisions"?' <span class="mono" id="cb-dec-count" style="font-size:11px;opacity:.7"></span>':'')+'</a>'; }).join("")+
     '</nav><div class="tools"><button class="btn" id="cb-edit" title="Change any text on this page">✎ Edit text</button>'+
     '<button class="btn" id="cb-notes">📝 Notes <span class="badge-count" id="cb-note-count"></span></button>'+
@@ -234,7 +234,7 @@ function buildTopbar(){
   document.body.appendChild(eb);
   eb.querySelector("[data-rv]").onclick=revertPageEdits; eb.querySelector("[data-dn]").onclick=function(){ setEditing(false); };
   var ft=document.createElement("footer"); ft.className="foot";
-  ft.innerHTML='ContentBee blueprint · choices, notes and edits are saved in this browser · <a href="decisions.html#export">Export for Claude</a>';
+  ft.innerHTML='TrendBerry blueprint · choices, notes and edits are saved in this browser · <a href="decisions.html#export">Export for Claude</a>';
   document.body.appendChild(ft);
 }
 

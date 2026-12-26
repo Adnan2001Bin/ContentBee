@@ -8,6 +8,7 @@
    with Approve / Edit / Skip). Nothing is ever posted by itself, Autopilot included. */
 import type { Clock } from "@contentbee/config";
 import { auditRepo, commentsRepo, notificationsRepo, postsRepo, productsRepo, withWorkspace, workspacesRepo, type Db, type ScopedTx } from "@contentbee/db";
+import { BRAND } from "@contentbee/shared/brand";
 import { languages } from "@contentbee/shared/markets/languages";
 import { registry } from "@contentbee/shared/platforms/registry";
 import type { PlatformId } from "@contentbee/shared/platforms/types";
@@ -159,7 +160,7 @@ export async function suggestReplies(d: CommentsDeps, workspaceId: string, ids: 
       const text = `${fillText(t.card, { post: x.item.title || pname(row.platform), platform: pname(row.platform), author: row.author, text: row.text.slice(0, 200) })}\n${x.flag ? fillText(t.flagged[x.flag], { platform: pname(row.platform) }) : `${t.suggestion} ${x.suggestion}`}`;
       await notificationsRepo.add(s, { kind: "comment_new", text: text.slice(0, 600), link: "/app/approvals?tab=comments", at: now });
     }
-    if (out.ids.length) await auditRepo.append(s, { actorMemberId: null, actorLabel: "ContentBee", via: "system", action: "comment.suggest", targetType: "workspace", targetId: workspaceId, detail: { what: `Suggested ${out.suggested} ${out.suggested === 1 ? "reply" : "replies"} and flagged ${out.flagged} ${out.flagged === 1 ? "comment" : "comments"} for a person (${[...usedAi].join(" + ") || "rules"})` } });
+    if (out.ids.length) await auditRepo.append(s, { actorMemberId: null, actorLabel: BRAND.name, via: "system", action: "comment.suggest", targetType: "workspace", targetId: workspaceId, detail: { what: `Suggested ${out.suggested} ${out.suggested === 1 ? "reply" : "replies"} and flagged ${out.flagged} ${out.flagged === 1 ? "comment" : "comments"} for a person (${[...usedAi].join(" + ") || "rules"})` } });
   });
   out.by = usedAi.size > 1 ? "mixed" : usedAi.has("ai") ? "ai" : "rules";
   if (out.ids.length) {

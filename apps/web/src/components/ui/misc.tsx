@@ -1,5 +1,6 @@
 import { cn } from "cn";
 import type { ComponentProps, ReactNode } from "react";
+import { BRAND } from "@contentbee/shared/brand";
 
 /* Small shared pieces: avatar, chip, alert, meter, kbd, logo. */
 
@@ -104,16 +105,18 @@ export function Kbd({ children, className }: { children: ReactNode; className?: 
   return <kbd className={cn("rounded-[5px] border border-line-strong px-1.5 py-0.5 font-sans text-[11px] text-muted-foreground", className)}>{children}</kbd>;
 }
 
-/** ContentBee logo: hexagon mark + wordmark. */
+/** The product's logo (files and name: packages/shared/src/brand.ts): the mark with the name, or the mark alone. Dark
+ *  pages have their own drawing, which is only loaded when it shows. Size it by height (`h-…`). The logo with the
+ *  tagline needs 110 px of height to be read, so pages write the tagline as text instead. */
 export function Logo({ className, markOnly = false }: { className?: string; markOnly?: boolean }) {
+  const files = markOnly ? BRAND.logo.mark : BRAND.logo.wordmark;
+  const [width, height] = markOnly ? [34, 34] : [151, 34];
   return (
-    <span className={cn("inline-flex items-center gap-[9px] font-display text-[19px] leading-none font-bold tracking-[-0.02em]", className)}>
-      <span aria-hidden className="hex-clip grid h-[30px] w-7 place-items-center bg-brand text-brand-on">
-        <svg viewBox="0 0 24 24" className="size-3.5" fill="none" stroke="currentColor" strokeWidth={2.4} strokeLinecap="round" strokeLinejoin="round">
-          <path d="M12 3l1.9 5.8H20l-4.9 3.6 1.9 5.8L12 14.6l-5 3.6 1.9-5.8L4 8.8h6.1z" />
-        </svg>
-      </span>
-      {markOnly ? <span className="sr-only">ContentBee</span> : "ContentBee"}
+    <span role="img" aria-label={BRAND.name} className={cn("inline-flex h-[34px] shrink-0", className)}>
+      {/* eslint-disable-next-line @next/next/no-img-element -- a small SVG; there is nothing to optimise */}
+      <img src={files.light} alt="" width={width} height={height} className="block h-full w-auto dark:hidden" />
+      {/* eslint-disable-next-line @next/next/no-img-element -- the same, for dark pages */}
+      <img src={files.dark} alt="" width={width} height={height} loading="lazy" className="hidden h-full w-auto dark:block" />
     </span>
   );
 }

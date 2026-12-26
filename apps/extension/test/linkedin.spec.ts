@@ -321,7 +321,7 @@ test("an old draft's text is cleared first; text the editor changed is never pos
   expect(posts.length).toBe(before);
 });
 
-test("LinkedIn refuses after the button: “maybe posted”, so ContentBee looks before anyone tries again", async () => {
+test("LinkedIn refuses after the button: “maybe posted”, so TrendBerry looks before anyone tries again", async () => {
   scenario.compose = { ...compose, after: "refused" };
   expect(error(await server.run(job("li-refused-1", { caption: "This one is refused." })))).toMatchObject({ code: "upload_failed", stage: "after_submit" });
 });

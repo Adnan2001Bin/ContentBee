@@ -1,5 +1,6 @@
 /* Demo fixtures: Fashion Store (generated from the approved F2 wireframe data, design/wireframes/assets/mock.js).
    All names, handles, numbers and links are fictional. Times are workspace wall times (America/Chicago). */
+import { BRAND } from "../brand";
 import type { OnboardingData } from "../types";
 
 export const onboarding: OnboardingData = {
@@ -52,7 +53,7 @@ export const onboarding: OnboardingData = {
       linkedHandle: null
     }
   ],
-  telegramCode: "BEE-4821",
+  telegramCode: `${BRAND.code}-4821`,
   who: ["Women", "Men", "Everyone"],
   ages: ["Under 18", "18–24", "25–34", "35–44", "45–54", "55+"],
   starters: [

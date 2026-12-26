@@ -34,7 +34,7 @@ describe.skipIf(!ready)("@live Meta Graph API on the owner's test Page and Insta
     const img = (url: string, i: number): MediaRef => ({ kind: "image", ratio: "4:5", sizeMB: 1, type: "jpeg", mediaId: `live-img-${i}`, url });
     const media: MediaRef[] =
       format === "text" ? [] : format === "carousel" ? images.slice(0, 3).map(img) : format === "video" || format === "reel" ? [{ kind: "video", ratio: "9:16", sizeMB: 10, type: "mp4", durationSec: 10, mediaId: "live-vid", url: env.META_TEST_VIDEO_URL! }] : [img(images[0], 0)];
-    return { id: `live-${format}`, platform: m.id, format, caption: `ContentBee live test (${format}) ${new Date().toISOString()}`, media };
+    return { id: `live-${format}`, platform: m.id, format, caption: `TrendBerry live test (${format}) ${new Date().toISOString()}`, media };
   };
 
   /** The engine's path with real waits: prepare, upload + processing, publish, then status until published. */

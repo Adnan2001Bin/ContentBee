@@ -11,6 +11,7 @@
    Pure: no I/O. The media package draws the looks, the video package renders their motion and type. No country,
    language, currency or platform is named here. */
 import type { MusicMood, VideoTransition } from "./video";
+import { BRAND } from "../brand";
 
 export const LOOK_FAMILIES = ["luxe_dark", "soft_pastel", "fresh_daylight", "bold_pop", "warm_cosy", "clean_minimal", "street_urban", "festive", "photo_scene"] as const;
 export type LookFamily = (typeof LOOK_FAMILIES)[number];
@@ -707,7 +708,7 @@ export const gained = (v: number, g: number) => Math.min(255, Math.round(v * g))
 
 /** What the video's label says about its look (written by code). */
 export function lookLabel(family: LookFamily): string {
-  return family === "photo_scene" ? "" : `Background drawn by ContentBee: “${LOOKS[family].name}”, coloured from your product.`;
+  return family === "photo_scene" ? "" : `Background drawn by ${BRAND.name}: “${LOOKS[family].name}”, coloured from your product.`;
 }
 
 /** A label's fill and its ink (the price pill or block): the accent, darkened or lightened in steps until white or

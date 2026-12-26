@@ -16,6 +16,7 @@ import { registry } from "../platforms/registry";
 import type { PlatformId, TrendReadKind } from "../platforms/types";
 import { TREND_HARD, type ErrorCode, type TrendItem, type TrendKind } from "./browser-protocol";
 import { cleanSnippet, cleanSound, hashtagsIn, normalizeHashtag } from "./trend-page";
+import { BRAND } from "../brand";
 
 export { cleanSnippet, cleanSound, hashtagsIn, hookOf, normalizeHashtag, PAGE_LIMITS, STOP_SIGNS, stopSign, stripMentions } from "./trend-page";
 
@@ -353,10 +354,10 @@ export function leadingFormat(g: SignalGroup): { format: string; count: number }
 export type TrendTexts = typeof en;
 const en = {
   title: "Trend reading",
-  intro: "ContentBee reads, in your own browser, what is doing well on your niche's hashtags, Explore and the competitors you pick. Slowly, like a person: a few pages at a time, spread over the day, and never while a post goes out. It keeps only numbers and short public text, never who liked or commented.",
+  intro: `${BRAND.name} reads, in your own browser, what is doing well on your niche's hashtags, Explore and the competitors you pick. Slowly, like a person: a few pages at a time, spread over the day, and never while a post goes out. It keeps only numbers and short public text, never who liked or commented.`,
   on: "Read trends in my browser",
   offNote: "Trend reading is off. Research uses the web and your own results.",
-  risk: "Reading pages in your logged-in browser carries a small risk for your account. ContentBee stops at once if the platform shows a checkpoint, a warning or a block.",
+  risk: `Reading pages in your logged-in browser carries a small risk for your account. ${BRAND.name} stops at once if the platform shows a checkpoint, a warning or a block.`,
   competitors: "Competitors",
   competitorsHelp: "2 to 5 businesses like yours. Their recent public posts and their counts.",
   hashtags: "Niche hashtags",
@@ -373,14 +374,14 @@ const en = {
   lastRead: "Last read",
   never: "Not yet",
   stoppedTitle: "Trend reading stopped on {platform}",
-  stoppedBody: "{platform} showed a checkpoint, a warning or a login page, so ContentBee stopped reading there at once. Open {platform} in your browser, check everything is fine, then resume.",
+  stoppedBody: `{platform} showed a checkpoint, a warning or a login page, so ${BRAND.name} stopped reading there at once. Open {platform} in your browser, check everything is fine, then resume.`,
   resume: "Resume",
   resumed: "Trend reading resumed on {platform}",
   fewHashtags: "Pick at least {n} hashtags to turn trend reading on.",
   fewCompetitors: "Pick at least {n} competitors to turn trend reading on.",
   tooManyHashtags: "Pick at most {n} hashtags.",
   tooManyCompetitors: "Pick at most {n} competitors.",
-  noBrowser: "Trend reading needs the ContentBee extension in your browser. Connect it in Accounts.",
+  noBrowser: `Trend reading needs the ${BRAND.name} extension in your browser. Connect it in Accounts.`,
   fromBrowser: "From your browser",
   signalsTitle: "Platform signals",
   signalsSub: "What your browser read on the platforms this week (public posts and their counts). Worth trying, never a promise of reach.",

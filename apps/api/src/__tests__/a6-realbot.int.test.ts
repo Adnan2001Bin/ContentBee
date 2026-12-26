@@ -179,7 +179,7 @@ describe.skipIf(!run)("A6 real-bot test fixes", () => {
       const t = await team();
       await link(t, "editor");
       expect((await t.as("editor").del(`/v1/members/${t.members.editor}/telegram`)).statusCode).toBe(200);
-      expect(lastText(t, "editor")).toBe(`🔌 This chat is no longer linked to ${t.ws.name}. Posts won't come here any more. To link it again, open ContentBee → Telegram.`);
+      expect(lastText(t, "editor")).toBe(`🔌 This chat is no longer linked to ${t.ws.name}. Posts won't come here any more. To link it again, open TrendBerry → Telegram.`);
       // a chat the bot can't reach doesn't stop the unlink
       await link(t, "approver");
       h.tg.failNext(400, "Bad Request: chat not found");

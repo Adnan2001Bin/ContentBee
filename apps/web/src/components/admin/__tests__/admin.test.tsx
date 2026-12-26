@@ -69,7 +69,7 @@ describe("the staff gate (mock API, the server's order)", () => {
     await expect(api.admin.twoFactorSetup({})).rejects.toMatchObject({ code: "invalid", fields: { password: "required" } });
     await expect(api.admin.twoFactorSetup({ password: "wrong" })).rejects.toMatchObject({ code: "invalid" });
     const setup = await api.admin.twoFactorSetup({ password: "my own password" });
-    expect(setup.totpUri).toMatch(/^otpauth:\/\/totp\/ContentBee/);
+    expect(setup.totpUri).toMatch(/^otpauth:\/\/totp\/TrendBerry/);
     expect(setup.backupCodes).toHaveLength(10);
     await expect(api.admin.twoFactorConfirm("000000")).rejects.toMatchObject({ code: "invalid", fields: { code: "wrong" } });
     await expect(api.admin.twoFactorConfirm("123456")).resolves.toMatchObject({ twoFactor: { enabled: true, verified: true } });
@@ -283,7 +283,7 @@ describe("staff and role rules", () => {
       message: expect.stringMatching(/don't have yourself/),
     });
     // nor hand out a role with more than they have, nor touch someone who outranks them
-    await expect(api.admin.addStaff({ email: "mina@contentbee.example", roleId: "super_admin", reason: "trying" })).rejects.toMatchObject({ code: "permission_denied" });
+    await expect(api.admin.addStaff({ email: "mina@trendberry.example", roleId: "super_admin", reason: "trying" })).rejects.toMatchObject({ code: "permission_denied" });
     await expect(api.admin.setStaffRole("u-mina", { roleId: "support", reason: "trying" })).rejects.toMatchObject({ code: "permission_denied" });
     await expect(api.admin.disableStaff("u-avery", "trying")).rejects.toMatchObject({ code: "permission_denied" });
     await expect(api.admin.suspendUser("u-g1", "trying")).rejects.toMatchObject({ fields: { permission: "users.suspend" } });

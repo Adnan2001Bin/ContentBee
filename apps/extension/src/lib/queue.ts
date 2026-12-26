@@ -9,6 +9,7 @@
    (by its job key AND by the comment: a comment this browser already answered is never answered again), never
    retried here.
    The service worker gives it `execute` (open a tab, run a driver); unit tests give it fakes. */
+import { BRAND } from "@contentbee/shared/brand";
 import { COMMENTS_HARD, DEFAULT_DAILY_CAP, INSIGHTS_HARD, PACE, parseResult, postUrlKey, TREND_HARD, type ClientMsg, type ErrorCode, type Job } from "@contentbee/shared/rules/browser-protocol";
 import { refuseJob } from "./guards";
 import { K, type KV, type LogEntry } from "./store";
@@ -95,7 +96,7 @@ export class JobQueue {
     const i = this.waiting.findIndex((j) => j.jobId === jobId);
     if (i >= 0) {
       const [job] = this.waiting.splice(i, 1);
-      this.fail(job, "cancelled", "Cancelled by ContentBee.", "before_submit");
+      this.fail(job, "cancelled", `Cancelled by ${BRAND.name}.`, "before_submit");
       return;
     }
     if (this.running?.job.jobId === jobId) {
@@ -144,7 +145,7 @@ export class JobQueue {
       const stops = (await this.d.kv.get<TrendStops>(K.trendStop)) ?? {};
       const st = stops[b.platform];
       if (st && !(b.resumedAt && Date.parse(b.resumedAt) > Date.parse(st.at))) {
-        this.fail(job, "checkpoint", "Reading this platform (trends and insights) is stopped in this browser after it showed a check or warning. Open the platform, finish what it asks, then press Resume in ContentBee.", "before_submit");
+        this.fail(job, "checkpoint", `Reading this platform (trends and insights) is stopped in this browser after it showed a check or warning. Open the platform, finish what it asks, then press Resume in ${BRAND.name}.`, "before_submit");
         return false;
       }
       if (st) {
@@ -229,7 +230,7 @@ export class JobQueue {
     }
     const cancelled = this.running?.cancelled;
     this.running = null;
-    if (cancelled && !outcome.ok) outcome = { ok: false, code: "cancelled", message: "Cancelled by ContentBee.", stage: submitted ? "after_submit" : "before_submit" };
+    if (cancelled && !outcome.ok) outcome = { ok: false, code: "cancelled", message: `Cancelled by ${BRAND.name}.`, stage: submitted ? "after_submit" : "before_submit" };
     if (b.kind === "readTrends" || b.kind === "readInsights" || b.kind === "readComments") {
       // every page opened counts, also when the read stopped half way
       if (pages) await this.bumpTrendPages(b.platform, b.day ?? localDay(this.now()), pages);

@@ -15,7 +15,7 @@ import { routes, type RouteDef } from "@contentbee/shared/contract";
 import { createAuth, type Auth } from "./auth/better-auth";
 import { authRoutes } from "./auth/routes";
 import type { Checks } from "./checks";
-import type { EmailSender } from "./email";
+import { brandedEmail, type EmailSender } from "./email";
 import { errorHandler, HttpError, notFoundHandler } from "./errors";
 import { registerContract, type Handlers } from "./plugins/contract";
 import { registerAdmin } from "./admin/plugin";
@@ -159,7 +159,8 @@ async function registerCore(app: App, deps: AppDeps, core: CoreDeps) {
 
   await csrfGuard(app, { appOrigin });
 
-  const services: ServiceDeps = { db: core.db, clock: deps.clock, email: core.email, appOrigin, store: core.store, scanner: core.scanner ?? noScanner, engine: core.engine, publicMediaStream: !!deps.config.publicMediaStream, bot: core.telegram?.bot ?? null, telegram: core.telegram ? { username: core.telegram.username, webhookSecret: core.telegram.webhookSecret } : null, ai: core.ai ?? null, ...(core.aiCaps ? { aiCaps: core.aiCaps } : {}), videoMaker: !!core.videoMaker, imageEngine: !!core.imageEngine, trendCheckFast: !!core.trendCheckFast, billing: core.billing ?? null, settings: core.system?.settings ?? settingsReader(core.db, { ttlMs: 0 }), switchBounds: core.system?.bounds ?? {} };
+  const email = brandedEmail(core.email, appOrigin);
+  const services: ServiceDeps = { db: core.db, clock: deps.clock, email, appOrigin, store: core.store, scanner: core.scanner ?? noScanner, engine: core.engine, publicMediaStream: !!deps.config.publicMediaStream, bot: core.telegram?.bot ?? null, telegram: core.telegram ? { username: core.telegram.username, webhookSecret: core.telegram.webhookSecret } : null, ai: core.ai ?? null, ...(core.aiCaps ? { aiCaps: core.aiCaps } : {}), videoMaker: !!core.videoMaker, imageEngine: !!core.imageEngine, trendCheckFast: !!core.trendCheckFast, billing: core.billing ?? null, settings: core.system?.settings ?? settingsReader(core.db, { ttlMs: 0 }), switchBounds: core.system?.bounds ?? {} };
   if (core.billing?.devTools && deps.config.env === "production") throw new Error("buildApp: the billing test tools are never on in production");
   // (B11a) the fake provider delivers its webhooks straight to this API's handler
   if (core.billing?.provider instanceof FakeBillingProvider && !core.billing.provider.deliver) core.billing.provider.deliver = fakeDeliver(services);
@@ -177,7 +178,7 @@ async function registerCore(app: App, deps: AppDeps, core: CoreDeps) {
   // (G1) Google sign-in only with GOOGLE_CLIENT_ID + GOOGLE_CLIENT_SECRET
   const google = deps.config.google ?? null;
   const auth = createAuth({
-    db: core.db, appOrigin, secret, email: core.email, google,
+    db: core.db, appOrigin, secret, email, google,
     onUserCreated: (user, hints) => onUserCreated(services, user, hints),
     inviteEmail: (token) => inviteEmail(services, token),
     onInviteSignIn: (userId, token) => acceptInviteOnSignIn(services, userId, token),

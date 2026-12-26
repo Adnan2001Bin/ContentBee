@@ -236,7 +236,7 @@ describe.skipIf(!run)("the page's own insights (R2)", () => {
     await t.as("owner").put("/v1/trends", { insightsOn: true });
     const x = await browser(t);
     const normal = x.handlers.readInsights;
-    x.handlers.readInsights = () => ({ error: { code: "checkpoint", message: "Facebook is asking for a security check, so ContentBee stopped reading there." } });
+    x.handlers.readInsights = () => ({ error: { code: "checkpoint", message: "Facebook is asking for a security check, so TrendBerry stopped reading there." } });
     await tick(t.ws.id);
     await until(async () => insightJobs(x).length === 1 || null);
     const s = await until(async () => {

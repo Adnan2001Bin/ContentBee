@@ -15,6 +15,7 @@ import { editorText, holdsText } from "./publish";
 import { checkGone, controls, drawn, idTime, linksTo, lower, pictureName, same, showsName, type Account } from "./page";
 import { LINKEDIN, type LinkedInSelectors } from "./selectors";
 import { isProfile } from "./urls";
+import { BRAND } from "@contentbee/shared/brand";
 
 export const DRIVER_VERSION = "linkedin.comments@3";
 
@@ -23,9 +24,9 @@ export const DRIVER_VERSION = "linkedin.comments@3";
 function commentsPage(): LinkedInSelectors {
   const sel = LINKEDIN[uiLang()];
   if (!sel) throw new DriverError("unsupported_language", "LinkedIn is set to a language the extension can't read yet. Switch LinkedIn to English and try again.");
-  if (sel.loginUrl.test(location.pathname) || document.querySelector(sel.loginPassword)) throw new DriverError("not_logged_in", "You're not logged in to LinkedIn in this browser, so ContentBee stopped reading there. Log in, then press Resume in ContentBee.");
+  if (sel.loginUrl.test(location.pathname) || document.querySelector(sel.loginPassword)) throw new DriverError("not_logged_in", `You're not logged in to LinkedIn in this browser, so ${BRAND.name} stopped reading there. Log in, then press Resume in ${BRAND.name}.`);
   checkStop("LinkedIn");
-  if (sel.blockedUrl.test(location.pathname)) throw new DriverError("checkpoint", "LinkedIn is asking for a security check, so ContentBee stopped reading there. Open LinkedIn, finish what it asks, then press Resume in ContentBee.");
+  if (sel.blockedUrl.test(location.pathname)) throw new DriverError("checkpoint", `LinkedIn is asking for a security check, so ${BRAND.name} stopped reading there. Open LinkedIn, finish what it asks, then press Resume in ${BRAND.name}.`);
   return sel;
 }
 
@@ -229,7 +230,7 @@ async function ensureIdentity(sel: LinkedInSelectors, account: Account, ctx: Dri
   if (good()) return;
   const word = isProfile(account.id) ? "profile" : "Page";
   guardIdentity(actingAs(sel, account), "LinkedIn", account, word);
-  throw new DriverError("wrong_account", `ContentBee couldn't be sure that LinkedIn would reply as your ${word} ${account.name.slice(0, 60)}, so nothing was typed.`);
+  throw new DriverError("wrong_account", `${BRAND.name} couldn't be sure that LinkedIn would reply as your ${word} ${account.name.slice(0, 60)}, so nothing was typed.`);
 }
 
 /* ---------- the reply ---------- */

@@ -1,7 +1,8 @@
 /* eslint-disable @typescript-eslint/no-unused-vars -- every ART function takes the same (colour, dark, light) arguments, not all use each one */
 /* Placeholder product art (generated SVG, never real product photos). Ported from the F2 wireframes (wf.js).
    Used wherever a product or post picture is shown until real uploads exist (Phase 3). */
-import { mix } from "./brand";
+import { BRAND } from "@contentbee/shared/brand";
+import { INK, mix } from "./brand";
 
 /** `images`: the product's own photos; the first one (its small copy) is shown instead of the drawn art. */
 export type ArtProduct = { id: string; color: string; shape: string; tags: string[]; images?: Picture[] };
@@ -46,7 +47,7 @@ export const ART: Record<string, (c: string, k: string, l: string) => string> = 
     <rect x="54" y="19" width="12" height="3" rx="1.5" fill="${k}"/><path d="M48 34 h24 M48 42 h16" stroke="#fff" stroke-width="3" stroke-linecap="round" opacity=".8"/><rect x="48" y="52" width="24" height="18" rx="3" fill="#fff" opacity=".6"/>`,
   watch: (c, k, l) => `<rect x="48" y="14" width="24" height="30" rx="5" fill="${k}" opacity=".85"/><rect x="48" y="76" width="24" height="30" rx="5" fill="${k}" opacity=".85"/>
     <rect x="38" y="38" width="44" height="44" rx="12" fill="#2B2A33"/><rect x="43" y="43" width="34" height="34" rx="8" fill="${c}"/><path d="M60 50 V60 L67 64" stroke="#fff" stroke-width="2.4" stroke-linecap="round" fill="none"/><rect x="82" y="54" width="4" height="10" rx="2" fill="${k}"/>`,
-  candle: (c, k, l) => `<path d="M60 22 Q68 34 60 42 Q52 34 60 22 Z" fill="#F5A300"/><path d="M60 30 Q63 36 60 40 Q57 36 60 30 Z" fill="#FFE08A"/><path d="M60 42 v8" stroke="#2B2A33" stroke-width="1.6"/>
+  candle: (c, k, l) => `<path d="M60 22 Q68 34 60 42 Q52 34 60 22 Z" fill="#F29E4C"/><path d="M60 30 Q63 36 60 40 Q57 36 60 30 Z" fill="#FFE08A"/><path d="M60 42 v8" stroke="#2B2A33" stroke-width="1.6"/>
     <rect x="36" y="50" width="48" height="52" rx="8" fill="${l}" stroke="${k}" stroke-width="1.2"/><rect x="36" y="66" width="48" height="20" fill="${c}"/><path d="M48 74 h24" stroke="#fff" stroke-width="2.4" stroke-linecap="round"/>`,
   mug: (c, k, l) => `<path d="M48 30 q-4 6 0 10 M62 26 q-4 6 0 10" fill="none" stroke="${k}" stroke-width="2" stroke-linecap="round" opacity=".4"/>
     <path d="M82 56 Q98 56 98 70 Q98 84 80 84" fill="none" stroke="${c}" stroke-width="7"/><path d="M32 46 H84 V90 Q84 102 72 102 H44 Q32 102 32 90 Z" fill="${c}" stroke="${k}" stroke-width="1.2"/><path d="M40 56 v30" stroke="#fff" stroke-width="3" opacity=".35" stroke-linecap="round"/>`,
@@ -73,7 +74,7 @@ export function productArt(p: ArtProduct, opts: { bg?: string } = {}): string {
   const key = p.id + p.shape + p.color + (opts.bg ?? "");
   const hit = cache.get(key);
   if (hit) return hit;
-  const c = p.color, bg = opts.bg ?? mix(c, "#FBF9F4", 0.8), dark = mix(c, "#1A1712", 0.3), light = mix(c, "#FFFFFF", 0.45);
+  const c = p.color, bg = opts.bg ?? mix(c, BRAND.colors.background, 0.8), dark = mix(c, INK, 0.3), light = mix(c, "#FFFFFF", 0.45);
   const grad = `<radialGradient id="g" cx=".3" cy=".2" r="1"><stop offset="0" stop-color="#fff" stop-opacity=".55"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></radialGradient>`;
   let svg: string;
   if (ART[p.shape]) {
@@ -92,16 +93,16 @@ export function productArt(p: ArtProduct, opts: { bg?: string } = {}): string {
 }
 
 /** A gradient tile with a short text, for posts without a product. Colours are illustration colours, not UI tokens. */
-export function graphicArt(text: string, a = "#F5A300", b = "#FF8A5B"): string {
+export function graphicArt(text: string, a: string = BRAND.colors.primary, b = "#17A3A0"): string {
   return uri(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120"><defs><linearGradient id="l" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${a}"/><stop offset="1" stop-color="${b}"/></linearGradient></defs>
-    <rect width="120" height="120" fill="url(#l)"/><path d="M60 26 l17 10 v20 l-17 10 l-17-10 v-20z" fill="#fff" opacity=".22"/>
+    <rect width="120" height="120" fill="url(#l)"/><circle cx="60" cy="46" r="20" fill="#fff" opacity=".22"/>
     <text x="60" y="88" font-family="Bricolage Grotesque, sans-serif" font-weight="700" font-size="11" fill="#fff" text-anchor="middle">${esc(text)}</text></svg>`);
 }
 
 const GRAPHICS: Record<string, [string, string, string]> = {
   c10: ["Ships today", "#2F7FE0", "#7C5CFA"],
-  c12: ["Packing orders", "#C2477A", "#F5A300"],
-  c19: ["Hello, spring", "#3FA7A0", "#F5A300"],
+  c12: ["Packing orders", "#C2477A", "#F29E4C"],
+  c19: ["Hello, spring", "#3FA7A0", "#F29E4C"],
   c25: ["Thank you 18K", "#C2477A", "#7C5CFA"],
 };
 
@@ -109,6 +110,6 @@ const GRAPHICS: Record<string, [string, string, string]> = {
 export function postArt(post: ArtPost, products: ArtProduct[]): string {
   const p = post.productId ? products.find((x) => x.id === post.productId) : undefined;
   if (p) return productArt(p);
-  const [t, a, b] = GRAPHICS[post.id] ?? [post.title.slice(0, 18), "#F5A300", "#FF8A5B"];
+  const [t, a, b] = GRAPHICS[post.id] ?? [post.title.slice(0, 18), BRAND.colors.primary, "#17A3A0"];
   return graphicArt(t, a, b);
 }

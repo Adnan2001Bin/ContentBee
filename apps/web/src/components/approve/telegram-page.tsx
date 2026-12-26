@@ -5,12 +5,13 @@
    With the real bot (B9) the page links your chat with a one-time code, shows your chat with the bot read-only (the
    buttons work in Telegram itself) and sends a test message. */
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { BatteryFull, CheckCircle2, ChevronLeft, ExternalLink, FileBarChart, Image as ImageIcon, Link2, Monitor, RotateCcw, SendHorizontal, Signal, Sparkle, Sparkles, Wifi, Workflow, XCircle } from "lucide-react";
+import { BatteryFull, CheckCircle2, ChevronLeft, ExternalLink, FileBarChart, Image as ImageIcon, Link2, Monitor, RotateCcw, SendHorizontal, Signal, Sparkles, Wifi, Workflow, XCircle } from "lucide-react";
 import { cn } from "cn";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { studioArt } from "@/components/studio/post-editor";
+import { BotAvatar } from "@/components/telegram/phone";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -19,6 +20,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { ErrorState } from "@/components/ui/states";
 import { api } from "@/lib/api";
 import { usePosts, useProducts, useRegionFmt, useWorkspace } from "@/lib/api/hooks";
+import { BRAND } from "@contentbee/shared/brand";
 import { languages } from "@contentbee/shared/markets/languages";
 import { workspaceLabel } from "@contentbee/shared/rules/initials";
 import { platformNames } from "@contentbee/shared/rules/registry-text";
@@ -26,7 +28,7 @@ import { chatTexts } from "@contentbee/shared/rules/telegram-chat";
 import { otherTexts, versionTexts } from "@contentbee/shared/rules/writing";
 import type { AuditEvent, ContentItem, TelegramMessage } from "@contentbee/shared/types";
 
-const VIA = { telegram: { icon: SendHorizontal, cls: "bg-info-tint text-info-ink", label: "Telegram" }, web: { icon: Monitor, cls: "bg-sunken text-ink-2", label: "the app" }, ai: { icon: Sparkles, cls: "bg-ai-tint text-ai-ink", label: "AI" }, autopilot: { icon: Workflow, cls: "bg-teal-tint text-teal-ink", label: "Autopilot" }, system: { icon: Monitor, cls: "bg-sunken text-ink-2", label: "ContentBee" } };
+const VIA = { telegram: { icon: SendHorizontal, cls: "bg-info-tint text-info-ink", label: "Telegram" }, web: { icon: Monitor, cls: "bg-sunken text-ink-2", label: "the app" }, ai: { icon: Sparkles, cls: "bg-ai-tint text-ai-ink", label: "AI" }, autopilot: { icon: Workflow, cls: "bg-teal-tint text-teal-ink", label: "Autopilot" }, system: { icon: Monitor, cls: "bg-sunken text-ink-2", label: BRAND.name } };
 
 /** A post's text as its preview says it: the caption, and (LI1) the text of a platform with its own way of writing. */
 function previewText(p: ContentItem | undefined, lang: string | undefined): string {
@@ -125,7 +127,7 @@ function TelegramReal() {
           <div className="screen !h-[640px]">
             <span className="notch" aria-hidden />
             <div className="flex shrink-0 items-center gap-2.5 border-b border-line bg-surface px-3 pt-6 pb-2.5">
-              <span className="hex-clip grid size-[34px] shrink-0 place-items-center bg-brand text-brand-on" aria-hidden><Sparkle className="size-4" /></span>
+              <BotAvatar />
               <div className="min-w-0 flex-1"><div className="text-[13px] font-bold">@{bot}</div><div className="truncate text-[11px] text-muted-foreground">bot · {ws.data ? workspaceLabel(ws.data.name) : ""}</div></div>
             </div>
             <div ref={scroll} className="chat-bg min-h-0 flex-1 overflow-y-auto" tabIndex={0} role="region" aria-label="Messages">
@@ -215,7 +217,7 @@ function TelegramSimulator() {
             <h2 className="mt-3 text-xl font-semibold">Link Telegram to approve from your phone</h2>
             <p className="mt-2 text-muted-foreground">Takes a minute. Then approve each post from your phone.</p>
             <ol className="mt-5 flex list-decimal flex-col gap-3 pl-5 text-sm">
-              <li>Open Telegram and search for <b>@ContentBeeBot</b> (or scan the code).</li>
+              <li>Open Telegram and search for <b>@{BRAND.demoBot}</b> (or scan the code).</li>
               <li>Tap <b>Start</b>, then send this code: <code className="ml-1 rounded-sm bg-sunken px-2 py-1 font-mono font-semibold">{code.data}</code>
                 <Button size="xs" variant="quiet" className="ml-1" onClick={() => { void navigator.clipboard?.writeText(code.data ?? ""); toast("Code copied"); }}>Copy</Button></li>
             </ol>
@@ -237,14 +239,14 @@ function TelegramSimulator() {
           </Card>
 
           {/* phone */}
-          <div className="phone mx-auto max-sm:w-full max-sm:max-w-[360px]" role="group" aria-label="Telegram chat with ContentBee">
+          <div className="phone mx-auto max-sm:w-full max-sm:max-w-[360px]" role="group" aria-label={`Telegram chat with ${BRAND.name}`}>
             <div className="screen !h-[640px]">
               <span className="notch" aria-hidden />
               <div className="statusbar" aria-hidden><span>{fmt ? fmt.time(fmt.nowWall) : ""}</span><span className="flex items-center gap-1 [&_svg]:size-3.5"><Signal /><Wifi /><BatteryFull /></span></div>
               <div className="flex shrink-0 items-center gap-2.5 border-b border-line bg-surface px-3 pt-1.5 pb-2.5">
                 <ChevronLeft className="size-[18px]" aria-hidden />
-                <span className="hex-clip grid size-[34px] shrink-0 place-items-center bg-brand text-brand-on" aria-hidden><Sparkle className="size-4" /></span>
-                <div className="min-w-0 flex-1"><div className="text-[13px] font-bold">ContentBee</div><div className={cn("truncate text-[11px]", typing ? "text-brand-text" : "text-muted-foreground")} aria-live="polite">{typing ? "typing…" : `bot · ${ws.data ? workspaceLabel(ws.data.name) : ""}`}</div></div>
+                <BotAvatar />
+                <div className="min-w-0 flex-1"><div className="text-[13px] font-bold">{BRAND.name}</div><div className={cn("truncate text-[11px]", typing ? "text-brand-text" : "text-muted-foreground")} aria-live="polite">{typing ? "typing…" : `bot · ${ws.data ? workspaceLabel(ws.data.name) : ""}`}</div></div>
               </div>
               <div ref={scroll} className="chat-bg min-h-0 flex-1 overflow-y-auto" tabIndex={0} role="region" aria-label="Messages">
                 {!msgs.data ? (
@@ -256,7 +258,7 @@ function TelegramSimulator() {
                       seen.add(m.id);
                       return <Message key={m.id} m={m} fresh={fresh && msgs.data.length > 0} img={m.postId && products.data && post(m.postId) ? studioArt({ ...post(m.postId)!, imageSeed: m.imageSeed ?? post(m.postId)!.imageSeed }, products.data) : null} title={post(m.postId)?.title} caption={previewText(post(m.postId), def)} time={fmt ? fmt.time(m.at) : ""} disabled={busy} onPress={(i) => press.mutate({ id: m.id, i })} />;
                     })}
-                    {typing && <div className="bubble bot" aria-label="ContentBee is typing"><span className="inline-flex gap-1 py-1" aria-hidden>{[0, 1, 2].map((d) => <i key={d} className="size-1.5 animate-bounce rounded-full bg-muted-foreground" style={{ animationDelay: `${d * 120}ms` }} />)}</span></div>}
+                    {typing && <div className="bubble bot" aria-label={`${BRAND.name} is typing`}><span className="inline-flex gap-1 py-1" aria-hidden>{[0, 1, 2].map((d) => <i key={d} className="size-1.5 animate-bounce rounded-full bg-muted-foreground" style={{ animationDelay: `${d * 120}ms` }} />)}</span></div>}
                   </div>
                 )}
               </div>
@@ -265,7 +267,7 @@ function TelegramSimulator() {
                   {quick.map((q) => <Chip key={q} className="h-7 shrink-0 text-xs" disabled={busy} onClick={() => reply.mutate(q)}>{q}</Chip>)}
                 </div>
                 <form className="flex items-center gap-2 p-2" onSubmit={(e) => { e.preventDefault(); if (draft.trim()) reply.mutate(draft); }}>
-                  <input value={draft} onChange={(e) => setDraft(e.target.value)} placeholder="Message" aria-label="Message" className="h-9 min-w-0 flex-1 rounded-full bg-sunken px-3.5 text-sm outline-none focus-visible:shadow-glow" />
+                  <input value={draft} onChange={(e) => setDraft(e.target.value)} placeholder="Message" aria-label="Message" className="h-9 min-w-0 flex-1 rounded-full bg-sunken px-3.5 text-sm outline-none focus-visible:shadow-focus" />
                   <Button type="submit" size="icon-sm" className="rounded-full" aria-label="Send" disabled={!draft.trim() || busy}><SendHorizontal aria-hidden /></Button>
                 </form>
               </div>

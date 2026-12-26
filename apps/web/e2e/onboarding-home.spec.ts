@@ -74,7 +74,7 @@ test.describe("onboarding", () => {
     await main(page).getByRole("button", { name: "Use example photos" }).click();
     await expect(main(page).getByText("AI is identifying the product…")).toHaveCount(0, { timeout: 10_000 });
     await expect(main(page).getByRole("button", { name: /^Delete / })).toHaveCount(3);
-    await expect(main(page).getByText("Type the price. ContentBee never guesses prices.")).toHaveCount(3);
+    await expect(main(page).getByText("Type the price. TrendBerry never guesses prices.")).toHaveCount(3);
     await main(page).getByRole("button", { name: /^Delete / }).first().click();
     await expect(main(page).getByRole("button", { name: /^Delete / })).toHaveCount(2);
     await page.getByRole("button", { name: "Undo" }).click();
@@ -100,7 +100,7 @@ test.describe("onboarding", () => {
     await next(page).click();
 
     // 6 · Mode
-    await expect(page.getByRole("heading", { level: 1, name: "How much should ContentBee do alone?" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: "How much should TrendBerry do alone?" })).toBeVisible();
     await expect(page.getByRole("radio", { name: /Approval/ }).first()).toHaveAttribute("aria-checked", "true");
 
     // The live preview follows the answers (a sheet on small screens)
@@ -176,7 +176,7 @@ test.describe("onboarding", () => {
   test("step 2 asks for the tone of voice only, and keeps it after a refresh", async ({ page, isMobile }) => {
     await page.goto("/onboarding?step=2");
     await expect(page.getByRole("heading", { level: 1, name: "How your posts should sound" })).toBeVisible();
-    await expect(main(page).getByText("ContentBee writes every caption in this voice. You can change it later in Business brain.")).toBeVisible();
+    await expect(main(page).getByText("TrendBerry writes every caption in this voice. You can change it later in Business brain.")).toBeVisible();
     if (!isMobile) await expect(page.getByRole("button", { name: "Step 2: Voice" })).toHaveAttribute("aria-current", "step");
     // no logo and no brand colours (owner 2026-12-24)
     await expect(main(page).locator('input[type="file"], input[type="color"]')).toHaveCount(0);

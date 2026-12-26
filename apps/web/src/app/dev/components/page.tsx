@@ -12,7 +12,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Alert, Avatar, Chip, Kbd, Logo, Meter } from "@/components/ui/misc";
 import { Skeleton } from "@/components/ui/skeleton";
-import { EmptyState, ErrorState, HexLoader } from "@/components/ui/states";
+import { EmptyState, ErrorState, BerryLoader } from "@/components/ui/states";
 import { Switch } from "@/components/ui/switch";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import type { PostStatus } from "@contentbee/shared/types";
@@ -20,7 +20,7 @@ import { registry } from "@contentbee/shared/platforms/registry";
 import type { PlatformId } from "@contentbee/shared/platforms/types";
 
 const BUTTONS = ["primary", "ink", "ghost", "quiet", "danger", "danger-ghost", "ok", "link"] as const;
-const TONES = ["neutral", "brand", "solid-brand", "ok", "info", "warn", "danger", "ai", "teal", "slate"] as const;
+const TONES = ["neutral", "brand", "solid-brand", "spark", "ok", "info", "warn", "danger", "ai", "teal", "slate"] as const;
 
 export default function ComponentsGallery() {
   const [picked, setPicked] = useState<PlatformId[]>(["facebook"]);
@@ -150,7 +150,7 @@ export default function ComponentsGallery() {
         <Meter value={64} label="Usage" />
         <div className="flex items-center gap-4">
           <Avatar name="Ana" initials="AN" color="#7A4FD8" />
-          <HexLoader />
+          <BerryLoader />
           <Skeleton className="h-4 w-40" />
         </div>
         <div className="grid gap-4 md:grid-cols-2">

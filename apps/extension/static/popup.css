@@ -1,5 +1,7 @@
-:root { color-scheme: light dark; --brand: #f5b400; --ink: #1f1a12; }
-body { font: 13px/1.45 system-ui, sans-serif; width: 340px; margin: 0; padding: 12px 14px; }
+/* Words in double braces come from the brand config when the extension is built (scripts/config.mjs). */
+:root { color-scheme: light dark; --page: #ffffff; --text: {{ink}}; --brand: {{primary}}; --on-brand: #ffffff; --accent: {{accent}}; --ok: #1b7f3b; --bad: #b3261e; }
+@media (prefers-color-scheme: dark) { :root { --page: {{darkBackground}}; --text: {{darkInk}}; --brand: {{darkPrimary}}; --on-brand: {{ink}}; --ok: #6fce8e; --bad: #f28b82; } }
+body { font: 13px/1.45 system-ui, sans-serif; width: 340px; margin: 0; padding: 12px 14px; background: var(--page); color: var(--text); }
 header { display: flex; align-items: center; gap: 8px; }
 header strong { flex: 1; font-size: 14px; }
 h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .04em; margin: 14px 0 4px; opacity: .75; }
@@ -7,12 +9,13 @@ ul { margin: 0; padding-left: 18px; }
 li { margin: 2px 0; }
 label { display: block; margin: 8px 0; }
 label span { display: block; font-weight: 600; margin-bottom: 2px; }
-input { width: 100%; box-sizing: border-box; padding: 6px 8px; font: inherit; border: 1px solid #8884; border-radius: 6px; }
-button { font: inherit; padding: 6px 10px; border-radius: 6px; border: 1px solid #8886; background: transparent; cursor: pointer; }
-button[type=submit] { background: var(--brand); color: var(--ink); border-color: var(--brand); font-weight: 600; }
+input { width: 100%; box-sizing: border-box; padding: 6px 8px; font: inherit; color: inherit; background: color-mix(in srgb, var(--text) 5%, transparent); border: 1px solid #8888; border-radius: 6px; }
+button { font: inherit; color: inherit; padding: 6px 10px; border-radius: 6px; border: 1px solid #8886; background: transparent; cursor: pointer; }
+button[type=submit] { background: var(--brand); color: var(--on-brand); border-color: var(--brand); font-weight: 600; }
+:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
 .buttons { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; }
-.danger { color: #b3261e; border-color: #b3261e66; }
+.danger { color: var(--bad); border-color: color-mix(in srgb, var(--bad) 40%, transparent); }
 .muted { opacity: .7; }
-.warn { background: #f5b40026; border-left: 3px solid var(--brand); padding: 6px 8px; border-radius: 4px; }
+.warn { background: color-mix(in srgb, var(--accent) 15%, transparent); border-left: 3px solid var(--accent); padding: 6px 8px; border-radius: 4px; }
 #status { font-weight: 600; margin: 10px 0; }
-.ok { color: #1b7f3b; } .err { color: #b3261e; }
+.ok { color: var(--ok); } .err { color: var(--bad); }

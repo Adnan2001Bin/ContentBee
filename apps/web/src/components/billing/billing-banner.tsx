@@ -19,8 +19,8 @@ export function BillingBanner() {
   const link = owner ? <Link href="/app/billing" className="font-semibold underline underline-offset-2">Open Billing</Link> : null;
   if (access.state === "trialing" && access.trialDaysLeft !== null)
     return (
-      <div role="status" className="mb-4 flex flex-wrap items-center gap-2.5 rounded-md border border-brand-200 bg-brand-tint px-3.5 py-2.5 text-sm">
-        <Sparkles className="size-4 shrink-0 text-brand-600" aria-hidden />
+      <div role="status" className="mb-4 flex flex-wrap items-center gap-2.5 rounded-md border border-brand-tint-2 bg-brand-tint px-3.5 py-2.5 text-sm">
+        <Sparkles className="size-4 shrink-0 text-brand-strong" aria-hidden />
         <span className="flex-1"><b>Free trial: {access.trialDaysLeft} day{access.trialDaysLeft === 1 ? "" : "s"} left.</b> <span className="text-muted-foreground">Every Growth feature is on. Your first charge is at the end of the trial; cancel any time before.</span></span>
         {link}
       </div>

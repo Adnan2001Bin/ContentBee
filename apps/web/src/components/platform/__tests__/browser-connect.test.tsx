@@ -75,7 +75,7 @@ describe("connecting a platform through the person's own browser", () => {
     const d = await dialog(CONNECT);
     await within(d).findByText(t.connect.pairTitle);
     await user.click(within(d).getByRole("button", { name: t.newCode }));
-    expect(await within(d).findByTestId("connect-pair-code")).toHaveTextContent(/^CB-[A-Z2-9]{4}-[A-Z2-9]{4}$/);
+    expect(await within(d).findByTestId("connect-pair-code")).toHaveTextContent(/^TB-[A-Z2-9]{4}-[A-Z2-9]{4}$/);
     // the demo's fake extension pairs, and the dialog goes on by itself
     await within(d).findByText(say(t.connect.lookTitle), {}, { timeout: 10_000 });
     await user.click(within(d).getByRole("button", { name: t.connect.look }));

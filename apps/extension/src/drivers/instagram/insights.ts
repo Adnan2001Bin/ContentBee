@@ -12,6 +12,7 @@ import { absUrl, DriverError, findAll, uiLang, waitFor, type DriverCtx, type Ste
 import { activeHoursOnPage, anyNumbers, answer, formatSplitOnPage, labeledNumbers, merge, periodOnPage, softWait, type InsightsAcc, type InsightsBody, type OwnPost } from "../insights-common";
 import { checkStop, postLink, scrollSome } from "../trend-common";
 import { INSTAGRAM, type InstagramSelectors } from "./selectors";
+import { BRAND } from "@contentbee/shared/brand";
 
 export const DRIVER_VERSION = "instagram.insights@1";
 
@@ -24,8 +25,8 @@ function insightsPage(skip?: string): InstagramSelectors {
   const sel = INSTAGRAM[uiLang()];
   if (!sel) throw new DriverError("unsupported_language", "Instagram is set to a language the extension can't read yet. Switch Instagram to English and try again.");
   checkStop("Instagram", skip);
-  if (sel.blockedUrl.test(location.pathname)) throw new DriverError("checkpoint", "Instagram is asking for a security check, so ContentBee stopped reading there. Open Instagram, finish what it asks, then press Resume in ContentBee.");
-  if (document.querySelector(sel.loginPassword)) throw new DriverError("not_logged_in", "You're not logged in to Instagram in this browser, so ContentBee stopped reading there. Log in, then press Resume in ContentBee.");
+  if (sel.blockedUrl.test(location.pathname)) throw new DriverError("checkpoint", `Instagram is asking for a security check, so ${BRAND.name} stopped reading there. Open Instagram, finish what it asks, then press Resume in ${BRAND.name}.`);
+  if (document.querySelector(sel.loginPassword)) throw new DriverError("not_logged_in", `You're not logged in to Instagram in this browser, so ${BRAND.name} stopped reading there. Log in, then press Resume in ${BRAND.name}.`);
   return sel;
 }
 
@@ -33,7 +34,7 @@ const start = (data: InsightsAcc | undefined): InsightsAcc => ({ ...(data ?? { p
 const stop = () => checkStop("Instagram");
 
 function finish(acc: InsightsAcc): StepResult {
-  if (!anyNumbers(acc)) throw new DriverError("ui_changed", "Instagram's insights pages didn't show any numbers ContentBee knows, so nothing was read. Nothing was clicked or changed.");
+  if (!anyNumbers(acc)) throw new DriverError("ui_changed", `Instagram's insights pages didn't show any numbers ${BRAND.name} knows, so nothing was read. Nothing was clicked or changed.`);
   return { done: answer(acc) };
 }
 
@@ -55,7 +56,7 @@ export async function profile(body: InsightsBody, ctx: DriverCtx, data?: Insight
   stop();
   // only the logged-in account's own profile has "Edit profile": another account's insights are never read
   const own = !!document.querySelector('a[href^="/accounts/edit"], a[href*="instagram.com/accounts/edit"]') || findAll({ selector: 'a, [role="button"], button', text: /^(edit profile|view professional dashboard|professional dashboard)$/i }).length > 0;
-  if (!own) throw new DriverError("wrong_account", `This browser is logged in to another Instagram account than @${body.account.handle || body.account.id}, so ContentBee read nothing. Log in to Instagram as @${body.account.handle || body.account.id} in this browser.`);
+  if (!own) throw new DriverError("wrong_account", `This browser is logged in to another Instagram account than @${body.account.handle || body.account.id}, so ${BRAND.name} read nothing. Log in to Instagram as @${body.account.handle || body.account.id} in this browser.`);
   // the followers count: the page's own description ("1,234 Followers, 56 Following, …"), else the header's link
   const meta = document.querySelector<HTMLMetaElement>('meta[property="og:description"], meta[name="description"]')?.content ?? "";
   const headerLink = document.querySelector<HTMLElement>('header a[href$="/followers/"], header a[href*="/followers"]');

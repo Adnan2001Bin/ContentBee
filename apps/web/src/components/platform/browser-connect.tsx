@@ -14,7 +14,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Alert } from "@/components/ui/misc";
 import { Skeleton } from "@/components/ui/skeleton";
-import { ErrorState, HexLoader } from "@/components/ui/states";
+import { ErrorState, BerryLoader } from "@/components/ui/states";
 import { api, type OAuthAccount } from "@/lib/api";
 import { qk, useWorkspace } from "@/lib/api/hooks";
 import type { BrowserStatus } from "@contentbee/shared/contract";
@@ -129,7 +129,7 @@ export function BrowserConnect({ pid, onClose, onSaved, doneFooter }: {
               {t.notice.body.slice(1).map((p) => <p key={p}>{say(p)}</p>)}
               {m.browser?.rulesUrl && <p><a href={m.browser.rulesUrl} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 underline">{say(t.notice.rules)}<ExternalLink className="size-3.5" aria-hidden /><span className="sr-only">(opens a new tab)</span></a></p>}
             </div>
-            <label className="flex items-start gap-2.5 text-sm font-semibold"><input type="checkbox" checked={understood} onChange={(e) => setUnderstood(e.target.checked)} className="mt-0.5 size-4 shrink-0 accent-[var(--brand-600)]" />{say(t.notice.checkbox)}</label>
+            <label className="flex items-start gap-2.5 text-sm font-semibold"><input type="checkbox" checked={understood} onChange={(e) => setUnderstood(e.target.checked)} className="mt-0.5 size-4 shrink-0 accent-brand" />{say(t.notice.checkbox)}</label>
           </>
         )}
 
@@ -164,7 +164,7 @@ export function BrowserConnect({ pid, onClose, onSaved, doneFooter }: {
         {failed && (step === "look" || step === "pick") && <Alert tone="warn" icon={<AlertTriangle />}>{say(failed)}</Alert>}
 
         {step === "look" && looking && (
-          <div className="flex flex-col items-center gap-2 py-3 text-center"><HexLoader label={t.connect.looking} /><p className="text-sm text-muted-foreground" aria-hidden>{t.connect.looking}</p></div>
+          <div className="flex flex-col items-center gap-2 py-3 text-center"><BerryLoader label={t.connect.looking} /><p className="text-sm text-muted-foreground" aria-hidden>{t.connect.looking}</p></div>
         )}
 
         {step === "pick" && (

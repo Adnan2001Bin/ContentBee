@@ -2,7 +2,7 @@
 <html lang="en">
   <head>
     <meta charset="utf-8" />
-    <title>ContentBee</title>
+    <title>{{name}}</title>
     <link rel="stylesheet" href="popup.css" />
   </head>
   <body>
@@ -18,7 +18,7 @@
       <h2 data-i18n="pairTitle"></h2>
       <p class="muted" data-i18n="pairHelp"></p>
       <form id="pairForm">
-        <label><span data-i18n="codeLabel"></span><input id="code" autocomplete="off" spellcheck="false" maxlength="20" placeholder="CB-XXXX-XXXX" required /></label>
+        <label><span data-i18n="codeLabel"></span><input id="code" autocomplete="off" spellcheck="false" maxlength="20" placeholder="{{code}}-XXXX-XXXX" required /></label>
         <label><span data-i18n="nameLabel"></span><input id="deviceName" maxlength="60" required /></label>
         <button type="submit" id="pairButton" data-i18n="pairButton"></button>
       </form>

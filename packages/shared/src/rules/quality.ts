@@ -12,6 +12,7 @@ import { isVideoFormat, NO_VIDEO_CHECK, ownVideoChecks, type OwnVideoFacts } fro
 import { carouselMin, ownPhotoChecks, type OwnPhotoFacts } from "./own-photo";
 import type { Format } from "../platforms/types";
 import { captionHasWords, WORDLESS_FORMATS } from "../platforms/validate";
+import { BRAND } from "../brand";
 
 /** `media` (I1): the post needs the owner's photo or video. It never blocks "Send for approval" (the approver adds the
  *  photo or approves without one), but a post can't be approved, scheduled or published with it. `shop` (BT1): a
@@ -141,7 +142,7 @@ export function qualityChecks(i: GateInput): GateCheck[] {
     // (A7) With an engine image, the code's check says it (per design kind: rules/images.ts imageGateCheck); a photo
     // the person picked is their own photo as uploaded. (A7.5 browser test) No image made yet: no line (nothing was
     // checked, so nothing passes).
-    const img = videoLines?.[0] ?? (own ? { label: "Your own video", status: "pass" as const, note: "Posted as you uploaded it: ContentBee doesn't change it" } : waiting ? null : imageGateCheck(i.image));
+    const img = videoLines?.[0] ?? (own ? { label: "Your own video", status: "pass" as const, note: `Posted as you uploaded it: ${BRAND.name} doesn't change it` } : waiting ? null : imageGateCheck(i.image));
     const line = img ?? (i.photo && !own && !waiting ? { label: software ? "Your picture is unchanged" : "Product photo is unchanged", status: "pass" as const, note: `Your own ${software ? "picture" : "photo"}, as you uploaded it` } : null);
     if (line) out.push(line);
   }

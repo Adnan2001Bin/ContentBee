@@ -23,6 +23,7 @@ import { ErrorState } from "@/components/ui/states";
 import { api, type Period } from "@/lib/api";
 import { useGate, usePosts, useProducts, useRegionFmt, useWorkPlatforms, useWorkspace } from "@/lib/api/hooks";
 import { PlanBadge } from "@/components/billing/plan-lock";
+import { BRAND } from "@contentbee/shared/brand";
 import { addDays, inSentence, type RegionFmt } from "@contentbee/shared/rules/region";
 import type { Kpi } from "@contentbee/shared/types";
 import { registry } from "@contentbee/shared/platforms/registry";
@@ -105,9 +106,9 @@ export function AnalyticsPage() {
     const fw = first.data ?? { day: 1, published: 0 };
     return (
       <div className="flex flex-col gap-5">{head}
-        <Card pad="lg" className="hex-bg">
+        <Card pad="lg" className="berry-bg">
           <h2 className="font-heading text-2xl font-semibold">Results appear after your first week</h2>
-          <p className="mt-2 max-w-[440px] text-muted-foreground">ContentBee needs about 7 days of posts to start learning.</p>
+          <p className="mt-2 max-w-[440px] text-muted-foreground">{BRAND.name} needs about 7 days of posts to start learning.</p>
           <div className="mt-5 max-w-[420px]">
             <div className="flex justify-between text-sm"><b>Day {fw.day} of 7</b><span className="text-muted-foreground">{fw.published} post{fw.published === 1 ? "" : "s"} published</span></div>
             <div className="mt-2 h-2 overflow-hidden rounded-full bg-sunken" role="progressbar" aria-label="First week" aria-valuemin={0} aria-valuemax={7} aria-valuenow={fw.day}><span className="block h-full rounded-full bg-brand" style={{ width: `${(fw.day / 7) * 100}%` }} /></div>

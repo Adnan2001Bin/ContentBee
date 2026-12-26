@@ -22,6 +22,7 @@ import { Sheet, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetT
 import { Skeleton } from "@/components/ui/skeleton";
 import { api } from "@/lib/api";
 import { useAccounts, useClock, useJobs, useMe, useMembers, usePause, usePosts, useProducts, useResume, useStopped, useWorkspace } from "@/lib/api/hooks";
+import { BRAND } from "@contentbee/shared/brand";
 import { kpiDelta, kpiValue } from "@contentbee/shared/rules/kpi";
 import { studioArt } from "@/components/studio/post-editor";
 import { needOf } from "@/lib/own-photo";
@@ -237,7 +238,7 @@ function NeedsYou({ loading, posts, products, fmt, lang, ws, halt }: { loading: 
             </>
           ) : (
             <>
-              <svg viewBox="0 0 96 80" className="mb-2 h-20 w-24" aria-hidden><path d="M48 10l22 12.7v25.4L48 60.8 26 48.1V22.7z" fill="var(--ok-tint)" stroke="var(--ok)" strokeWidth="2" /><path d="M38 36l7 7 13-14" fill="none" stroke="var(--ok)" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" /></svg>
+              <svg viewBox="0 0 96 80" className="mb-2 h-20 w-24" aria-hidden><circle cx="48" cy="35.5" r="25" fill="var(--ok-tint)" stroke="var(--ok)" strokeWidth="2" /><path d="M38 36l7 7 13-14" fill="none" stroke="var(--ok)" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" /></svg>
               <h3 className="type-card-title">All caught up 🎉</h3>
               {next && fmt && <p className="text-sm text-muted-foreground">Next up: “{next.title}” goes out {fmt.when(next.scheduledAt).toLowerCase()}.</p>}
             </>
@@ -442,7 +443,7 @@ function LastThirty({ loading, kpis, insight, locale }: { loading: boolean; kpis
           <SheetHeader>
             <span className="type-eyebrow">Why?</span>
             <SheetTitle>{insight?.title}</SheetTitle>
-            <SheetDescription className="sr-only">How ContentBee found this insight and what it changed.</SheetDescription>
+            <SheetDescription className="sr-only">How {BRAND.name} found this insight and what it changed.</SheetDescription>
           </SheetHeader>
           <div className="flex flex-col gap-4 px-4">
             <span className="inline-flex w-fit items-center gap-1.5 rounded-xs bg-ok-tint px-2 py-1 text-[11px] font-bold tracking-[.04em] text-ok-ink uppercase">
@@ -528,7 +529,7 @@ function EmptyHome({ halt }: { halt: string | null }) {
         <SetupChecklist workspace={ws.data} products={products.data ?? []} accounts={accounts.data ?? []} telegram={!!members.data?.some((m) => m.telegramLinked)} note={halt} />
       </Tile>
       <Tile i={1} className="flex flex-col items-center justify-center gap-2 text-center lg:col-span-5">
-        <svg viewBox="0 0 96 80" className="h-20 w-24" aria-hidden><path d="M48 10l22 12.7v25.4L48 60.8 26 48.1V22.7z" fill="var(--brand-tint)" stroke="var(--brand)" strokeWidth="2" /><path d="M40 35h16M40 42h10" stroke="var(--brand)" strokeWidth="3" strokeLinecap="round" /></svg>
+        <svg viewBox="0 0 96 80" className="h-20 w-24" aria-hidden><circle cx="48" cy="35.5" r="25" fill="var(--brand-tint)" stroke="var(--brand)" strokeWidth="2" /><path d="M40 35h16M40 42h10" stroke="var(--brand)" strokeWidth="3" strokeLinecap="round" /></svg>
         <h2 className="type-section-title">No posts yet</h2>
         <p className="max-w-[320px] text-sm text-muted-foreground">{halt ?? "When your accounts are connected, your weekly plan, approvals and results show up here."}</p>
       </Tile>

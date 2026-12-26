@@ -32,7 +32,7 @@ export type TestAi = ReturnType<typeof fakeAi>;
 
 /** The fake bot's webhook secret and username (B9). */
 export const TG_SECRET = "test-telegram-webhook-secret-0123456789";
-export const TG_BOT = "ContentBeeTestBot";
+export const TG_BOT = "TrendBerryTestBot";
 
 /** Storage is in memory unless a test passes a real store (media tests use RustFS from the test infra). */
 /** `videoMaker` (V1): the A8 video maker's routes and Telegram buttons, off unless a test turns them on (like

@@ -11,6 +11,7 @@ import { Button } from "@/components/ui/button";
 import { ErrorState } from "@/components/ui/states";
 import { api } from "@/lib/api";
 import type { AdminUserDetail } from "@/lib/api/admin-types";
+import { BRAND } from "@contentbee/shared/brand";
 import { adminWorkspaceName } from "@contentbee/shared/rules/admin-permissions";
 import { roleLabel } from "@contentbee/shared/rules/roles";
 import { Allowed } from "./admin-shell";
@@ -34,7 +35,7 @@ function UsersList() {
   const list = useAdminUsers({ q, page });
   return (
     <>
-      <AdminHeader title="Users" sub="Everyone with a ContentBee account. Search by name, email or id." />
+      <AdminHeader title="Users" sub={`Everyone with a ${BRAND.name} account. Search by name, email or id.`} />
       <SearchBox label="Search users" placeholder="Name, email or id" onSearch={(v) => { setQ(v); setPage(1); }} />
       {list.isPending ? (
         <SkeletonRows />

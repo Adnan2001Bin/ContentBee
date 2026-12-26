@@ -10,6 +10,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Logo } from "@/components/ui/misc";
 import { api } from "@/lib/api";
+import { BRAND } from "@contentbee/shared/brand";
 import { PASSWORD_MIN, passwordProblem } from "@contentbee/shared/rules/password";
 
 export function ResetPasswordPage() {
@@ -22,7 +23,7 @@ export function ResetPasswordPage() {
   const reset = useMutation({ mutationFn: () => api.auth.resetPassword({ token, password: pw }) });
 
   useEffect(() => {
-    document.title = "Set a new password · ContentBee";
+    document.title = `Set a new password · ${BRAND.name}`;
   }, []);
 
   const submit = (e: FormEvent) => {
@@ -35,7 +36,7 @@ export function ResetPasswordPage() {
   return (
     <div className="flex min-h-dvh flex-col px-5 py-4 md:px-10 md:py-6">
       <header>
-        <Link href="/" aria-label="ContentBee home">
+        <Link href="/" aria-label={`${BRAND.name} home`}>
           <Logo />
         </Link>
       </header>

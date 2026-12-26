@@ -6,6 +6,7 @@ import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { z } from "zod";
+import { BRAND } from "@contentbee/shared/brand";
 import { parseAnswer } from "../structured";
 import type { Citation, LlmProvider, LlmRequest, LlmResult, ModelRole, Usage } from "../types";
 
@@ -22,13 +23,18 @@ export type Recording = {
   recordedAt: string;
 };
 
+/** (BR1) The product's name in the prompts when the answers were recorded. A rename changes no answer and recording
+ *  again costs money, so the fingerprint is made with this name; everything else in a prompt still counts. */
+const RECORDED_NAME = "ContentBee";
+
 /** The request's fingerprint. Images count by their bytes' hash; the schema by its JSON schema. */
 export function requestKey(req: LlmRequest<unknown>): string {
   const h = createHash("sha256");
   const parts = req.input.map((p) => ("image" in p ? { image: createHash("sha256").update(p.image.data).digest("hex"), mime: p.image.mime } : p));
   // (2026-12-24) "research" keys like "writer": the research-based tasks were "writer" when recorded, and the role only
   // picks the model id, which a recording keeps itself
-  h.update(JSON.stringify({ task: req.task, v: req.promptVersion ?? "", model: req.model === "research" ? "writer" : req.model, effort: req.effort ?? null, system: req.system, brain: req.brain ?? null, input: parts, max: req.maxOutputTokens, tools: req.tools ?? [], ...(req.functions?.length ? { functions: req.functions.map((f) => ({ name: f.name, description: f.description, parameters: z.toJSONSchema(f.parameters, { unrepresentable: "any" }) })) } : {}), schema: z.toJSONSchema(req.schema, { unrepresentable: "any" }) }));
+  const request = JSON.stringify({ task: req.task, v: req.promptVersion ?? "", model: req.model === "research" ? "writer" : req.model, effort: req.effort ?? null, system: req.system, brain: req.brain ?? null, input: parts, max: req.maxOutputTokens, tools: req.tools ?? [], ...(req.functions?.length ? { functions: req.functions.map((f) => ({ name: f.name, description: f.description, parameters: z.toJSONSchema(f.parameters, { unrepresentable: "any" }) })) } : {}), schema: z.toJSONSchema(req.schema, { unrepresentable: "any" }) });
+  h.update(request.replaceAll(BRAND.name, RECORDED_NAME));
   return `${req.task}@${req.promptVersion ?? "0"}:${h.digest("hex").slice(0, 24)}`;
 }
 

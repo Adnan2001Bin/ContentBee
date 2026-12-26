@@ -12,6 +12,7 @@ import { markets } from "../markets/registry";
 import { seasonOn } from "./research";
 import type { CapScope } from "./ai";
 import type { Season } from "../markets/language-facts";
+import { BRAND } from "../brand";
 
 export type { Season };
 
@@ -475,7 +476,7 @@ const FALLBACK_TEXT: Record<Exclude<ImageFallback, "cap" | "scene_cap">, string>
 /** Whose budget is used up, as the A2 cap messages say it: today's or this month's for the workspace, or ContentBee's
  *  shared one. Unknown scope: the workspace's. */
 export function budgetWho(scope: CapScope | undefined): string {
-  return scope === "day" ? "Today's AI budget for this workspace" : scope === "month" ? "This month's AI budget for this workspace" : scope === "global" ? "ContentBee's shared AI budget" : "This workspace's AI budget";
+  return scope === "day" ? "Today's AI budget for this workspace" : scope === "month" ? "This month's AI budget for this workspace" : scope === "global" ? `${BRAND.name}'s shared AI budget` : "This workspace's AI budget";
 }
 
 /** The sentence for one fallback (also the product sheet's note when no cut-out could be made). */

@@ -9,6 +9,7 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import { betterAuth } from "better-auth";
 import { addOAuthServerContext, APIError, createAuthMiddleware, getOAuthState } from "better-auth/api";
 import { twoFactor } from "better-auth/plugins/two-factor";
+import { BRAND } from "@contentbee/shared/brand";
 import { ADMIN_TEXT, TOTP_ISSUER } from "@contentbee/shared/rules/admin-permissions";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import { schema, type Db } from "@contentbee/db";
@@ -71,7 +72,7 @@ const DAY = 24 * 60 * 60;
 export function createAuth(o: AuthOptions) {
   const secure = o.appOrigin.startsWith("https://");
   return betterAuth({
-    appName: "ContentBee",
+    appName: BRAND.name,
     baseURL: o.appOrigin,
     basePath: "/v1/auth",
     secret: o.secret,
@@ -98,9 +99,10 @@ export function createAuth(o: AuthOptions) {
         await o.email.send({
           kind: "reset-password",
           to: user.email,
-          subject: "Reset your ContentBee password",
+          subject: `Reset your ${BRAND.name} password`,
           text: `Someone asked to reset the password for ${user.email}. If it was you, open this link within an hour:\n\n${url}\n\nIf it wasn't you, you can ignore this email.`,
           link: url,
+          button: "Set a new password",
         });
       },
     },
@@ -112,9 +114,10 @@ export function createAuth(o: AuthOptions) {
         await o.email.send({
           kind: "verify-email",
           to: user.email,
-          subject: "Confirm your email for ContentBee",
-          text: `Welcome to ContentBee. Confirm your email by opening this link:\n\n${url}`,
+          subject: `Confirm your email for ${BRAND.name}`,
+          text: `Welcome to ${BRAND.name}. Confirm your email by opening this link:\n\n${url}`,
           link: url,
+          button: "Confirm your email",
         });
       },
     },

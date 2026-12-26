@@ -1,6 +1,7 @@
 /* What every driver uses inside the platform's page (the content script): waiting with step timeouts, finding
    elements by role/aria-label/text, typing into rich editors, attaching files, clicking like a person, and stopping
    with a clear error code. A driver never guesses: when what it expects isn't there in time it throws `ui_changed`. */
+import { BRAND } from "@contentbee/shared/brand";
 import type { ErrorCode } from "@contentbee/shared/rules/browser-protocol";
 
 export type Stage = "before_submit" | "after_submit";
@@ -68,7 +69,7 @@ export function findAll(m: Matcher, root: ParentNode = document): HTMLElement[] 
 }
 export const find = (m: Matcher, root: ParentNode = document): HTMLElement | null => findAll(m, root)[0] ?? null;
 
-export const WINDOW_HIDDEN = "The ContentBee posting window was hidden or covered. Keep it open until it finishes.";
+export const WINDOW_HIDDEN = `The ${BRAND.name} posting window was hidden or covered. Keep it open until it finishes.`;
 
 /** Polls `get` until it returns something, or throws `ui_changed` naming what wasn't found. */
 export async function waitFor<T>(get: () => T | null | undefined | false, what: string, ms: number, ctx: Pick<DriverCtx, "scale" | "isSubmitted">): Promise<T> {

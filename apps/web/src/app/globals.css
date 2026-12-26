@@ -1,7 +1,10 @@
-/* ContentBee · design tokens wired into Tailwind v4 + shadcn/ui
-   Source of truth: specs/design/design-system.md (same values as design/wireframes/assets/wf.css).
-   BRAND COLOUR: one editable base value. src/lib/brand.ts regenerates --brand-50 … --brand-900 and --brand-on
-   from it at runtime. Components never contain a brand hex: they use the brand-* utilities only. */
+/* The product's design tokens ("Harbour Teal", BR1) wired into Tailwind v4 + shadcn/ui.
+   Source of truth: specs/design/design-system.md §1; the brand's own colours are packages/shared/src/brand.ts
+   (src/lib/__tests__/theme.test.ts compares the two and measures the contrast of every pair used for text).
+   BRAND COLOUR: one editable base value. src/lib/brand.ts regenerates --brand-50 … --brand-900 and what is readable on
+   them at runtime. Components never contain a brand hex: they use the brand-* utilities only.
+   Light pages fill with step 500 and dark pages with step 300, so a component never picks a numbered step for
+   something that must show on both: brand (fill), brand-hover, brand-strong (borders, icons, chart marks), brand-text. */
 @import "tailwindcss";
 @import "tw-animate-css";
 @import "shadcn/tailwind.css";
@@ -10,21 +13,28 @@
 
 /* ================= raw tokens ================= */
 :root {
-  /* brand (honey default; regenerated from --brand-base by src/lib/brand.ts) */
-  --brand-base: #f5a300;
-  --brand-50: #fff8e6; --brand-100: #ffedbf; --brand-200: #ffdd85; --brand-300: #ffc94a; --brand-400: #ffb71f;
-  --brand-500: #f5a300; --brand-600: #d48a00; --brand-700: #a86a00; --brand-800: #7a4d00; --brand-900: #4d3000;
-  --brand-on: #1a1712;
+  /* brand (teal by default; regenerated from --brand-base by src/lib/brand.ts) */
+  --brand-base: #0e6b6b;
+  --brand-50: #e9f4f3; --brand-100: #d3eae7; --brand-200: #a5d8d2; --brand-300: #5cc2b8; --brand-400: #17a3a0;
+  --brand-500: #0e6b6b; --brand-600: #0b5757; --brand-700: #094646; --brand-800: #073636; --brand-900: #052626;
+  --brand-on-light: #ffffff; --brand-on-dark: #142629; --brand-text-light: #0b5757;
   --brand: var(--brand-500);
-  --brand-text: var(--brand-800);
+  --brand-on: var(--brand-on-light);
+  --brand-hover: var(--brand-600);
+  --brand-strong: var(--brand-600);
+  --brand-text: var(--brand-text-light);
   --brand-tint: var(--brand-50);
   --brand-tint-2: var(--brand-100);
 
+  /* the accent (the logo's arrow): "waiting for you", highlights. Text on the solid colour is always ink. */
+  --spark: #f29e4c; --spark-on: var(--ink-fixed); --spark-t: #fdf0e2; --spark-ink: #8a4708;
+
   /* neutrals (light) */
-  --paper: #fbf9f4; --surface: #ffffff; --raised: #ffffff; --sunken: #f4f1ea;
-  --line: #e9e4d8; --line-strong: #d9d2c2;
-  --ink: #1a1712; --ink-2: #4a4539; --muted-text: #6f695b; --faint: #a59f90;
-  --overlay: rgb(26 23 18 / 0.42);
+  --paper: #f4f9f8; --surface: #ffffff; --raised: #ffffff; --sunken: #e9f1f0;
+  --line: #dae6e4; --line-strong: #bfd0cd;
+  --ink: #142629; --ink-2: #3a4d50; --muted-text: #566a6c; --faint: #92a3a3;
+  --ink-fixed: #142629; /* stays dark in both themes: words on a surface that is light in both */
+  --overlay: rgb(20 38 41 / 0.42);
 
   /* meaning: solid · tint · ink (text on tint) */
   --ok: #1f9d57; --ok-t: #e3f5ea; --ok-ink: #146b3b; --ok-solid: #15803d;
@@ -40,12 +50,14 @@
   --f-text: var(--font-inter), system-ui, -apple-system, "Segoe UI", sans-serif;
 
   /* shadows */
-  --sh-xs: 0 1px 2px rgb(26 23 18 / 0.06);
-  --sh-sm: 0 1px 2px rgb(26 23 18 / 0.05), 0 2px 6px -1px rgb(26 23 18 / 0.06);
-  --sh-md: 0 2px 4px rgb(26 23 18 / 0.04), 0 12px 24px -6px rgb(26 23 18 / 0.1);
-  --sh-lg: 0 4px 8px rgb(26 23 18 / 0.04), 0 32px 64px -16px rgb(26 23 18 / 0.18);
-  --sh-glow: 0 0 0 4px color-mix(in srgb, var(--brand-500) 22%, transparent),
-    0 8px 24px -6px color-mix(in srgb, var(--brand-500) 45%, transparent);
+  --sh-xs: 0 1px 2px rgb(20 38 41 / 0.06);
+  --sh-sm: 0 1px 2px rgb(20 38 41 / 0.05), 0 2px 6px -1px rgb(20 38 41 / 0.06);
+  --sh-md: 0 2px 4px rgb(20 38 41 / 0.04), 0 12px 24px -6px rgb(20 38 41 / 0.1);
+  --sh-lg: 0 4px 8px rgb(20 38 41 / 0.04), 0 32px 64px -16px rgb(20 38 41 / 0.18);
+  --sh-glow: 0 0 0 4px color-mix(in srgb, var(--brand) 22%, transparent),
+    0 8px 24px -6px color-mix(in srgb, var(--brand) 45%, transparent);
+  /* keyboard focus: a solid ring with a gap, readable on every surface (3:1 or more) */
+  --sh-focus: 0 0 0 2px var(--paper), 0 0 0 4px var(--ring);
   --hl: 0 0 #0000; /* 1px top highlight, used in dark */
 
   /* motion */
@@ -54,9 +66,12 @@
   /* layout */
   --sidebar-w: 248px; --topbar-h: 60px;
 
-  --dawn: linear-gradient(120deg, var(--brand-300), #ff8a5b 55%, #8b6cff);
+  /* dawn: teal water, a pale sky, an orange sun (ink text is readable on all of it) */
+  --dawn: linear-gradient(120deg, var(--brand-300), #f6e3c3 55%, var(--spark));
+  /* the berry texture (.berry-bg): rows of small dots, in this colour */
+  --berry-dot: color-mix(in srgb, var(--brand) 8%, transparent);
 
-  /* ---- shadcn/ui variables, mapped onto the ContentBee tokens ---- */
+  /* ---- shadcn/ui variables, mapped onto the tokens above ---- */
   --background: var(--paper);
   --foreground: var(--ink);
   --card: var(--surface);
@@ -74,12 +89,12 @@
   --destructive: var(--danger);
   --border: var(--line);
   --input: var(--line-strong);
-  --ring: var(--brand-500);
+  --ring: var(--brand);
   --radius: 12px;
-  --chart-1: var(--brand-500);
+  --chart-1: var(--brand);
   --chart-2: var(--info);
   --chart-3: var(--ai);
-  --chart-4: var(--teal);
+  --chart-4: var(--spark);
   --chart-5: var(--slate);
   --sidebar: var(--paper);
   --sidebar-foreground: var(--ink-2);
@@ -88,21 +103,25 @@
   --sidebar-accent: var(--sunken);
   --sidebar-accent-foreground: var(--ink);
   --sidebar-border: var(--line);
-  --sidebar-ring: var(--brand-500);
+  --sidebar-ring: var(--brand);
 
   color-scheme: light;
 }
 
-/* dark ("night hive") */
+/* dark ("harbour at night") */
 .dark {
-  --paper: #0e0d0b; --surface: #171511; --raised: #1f1c17; --sunken: #12110e;
-  --line: #2b2720; --line-strong: #3a352c;
-  --ink: #f4f1ea; --ink-2: #cfc8b8; --muted-text: #a39c8c; --faint: #6e685c;
+  --paper: #0d191b; --surface: #142427; --raised: #1b2f32; --sunken: #101f21;
+  --line: #22373a; --line-strong: #34504f;
+  --ink: #e4f0ee; --ink-2: #bdcfcc; --muted-text: #9bb0ad; --faint: #5e7572;
   --overlay: rgb(0 0 0 / 0.6);
-  --brand: var(--brand-400);
+  --brand: var(--brand-300);
+  --brand-on: var(--brand-on-dark);
+  --brand-hover: var(--brand-200);
+  --brand-strong: var(--brand-300);
   --brand-text: var(--brand-300);
-  --brand-tint: color-mix(in srgb, var(--brand-500) 14%, transparent);
-  --brand-tint-2: color-mix(in srgb, var(--brand-500) 22%, transparent);
+  --brand-tint: color-mix(in srgb, var(--brand-300) 12%, transparent);
+  --brand-tint-2: color-mix(in srgb, var(--brand-300) 18%, transparent);
+  --spark-t: rgb(242 158 76 / 0.16); --spark-ink: #f7b97c;
   --ok-t: rgb(31 157 87 / 0.16); --ok-ink: #5fd394;
   --info-t: rgb(47 127 224 / 0.16); --info-ink: #7db3f5;
   --warn-t: rgb(227 107 0 / 0.16); --warn-ink: #ffa45c;
@@ -144,9 +163,12 @@
   --color-brand-800: var(--brand-800);
   --color-brand-900: var(--brand-900);
   --color-brand-on: var(--brand-on);
+  --color-brand-hover: var(--brand-hover);
+  --color-brand-strong: var(--brand-strong);
   --color-brand-text: var(--brand-text);
   --color-brand-tint: var(--brand-tint);
   --color-brand-tint-2: var(--brand-tint-2);
+  --color-spark: var(--spark); --color-spark-on: var(--spark-on); --color-spark-tint: var(--spark-t); --color-spark-ink: var(--spark-ink);
 
   /* neutrals */
   --color-paper: var(--paper);
@@ -157,6 +179,7 @@
   --color-line-strong: var(--line-strong);
   --color-ink: var(--ink);
   --color-ink-2: var(--ink-2);
+  --color-ink-fixed: var(--ink-fixed);
   --color-faint: var(--faint);
   --color-overlay: var(--overlay);
 
@@ -218,6 +241,7 @@
   --shadow-md: var(--sh-md), var(--hl);
   --shadow-lg: var(--sh-lg), var(--hl);
   --shadow-glow: var(--sh-glow);
+  --shadow-focus: var(--sh-focus);
 
   /* motion */
   --ease-standard: cubic-bezier(0.2, 0, 0, 1);
@@ -227,7 +251,7 @@
   --animate-shimmer: shimmer 1.6s linear infinite;
   --animate-page-in: page-in var(--d-base) var(--ease-enter);
   --animate-stripe: stripe 1.2s linear infinite;
-  --animate-hexpop: hexpop 1.2s var(--ease-standard) infinite;
+  --animate-berrypop: berrypop 1.4s var(--ease-standard) infinite;
 
   @keyframes shimmer {
     from { background-position: 100% 0; }
@@ -239,7 +263,7 @@
   @keyframes stripe {
     to { background-position: 34px 0; }
   }
-  @keyframes hexpop {
+  @keyframes berrypop {
     0%, 100% { opacity: 0.25; transform: scale(0.85); }
     40% { opacity: 1; transform: scale(1); }
   }
@@ -262,9 +286,9 @@
 /* scripts that need more height (added by a market pack, e.g. Arabic, Bengali, Devanagari) */
 @utility script-tall { line-height: 1.7; letter-spacing: 0; }
 
-/* honey shimmer skeleton */
+/* shimmer skeleton (a soft brand sheen) */
 @utility skel {
-  background: linear-gradient(90deg, var(--sunken) 0%, color-mix(in srgb, var(--brand-500) 10%, var(--sunken)) 40%, var(--sunken) 80%);
+  background: linear-gradient(90deg, var(--sunken) 0%, color-mix(in srgb, var(--brand) 10%, var(--sunken)) 40%, var(--sunken) 80%);
   background-size: 300% 100%;
   animation: var(--animate-shimmer);
 }
@@ -273,7 +297,6 @@
   background-size: 34px 34px;
   animation: var(--animate-stripe);
 }
-@utility hex-clip { clip-path: polygon(50% 0, 100% 25%, 100% 75%, 50% 100%, 0 75%, 0 25%); }
 
 /* ================= base ================= */
 @layer base {
@@ -291,13 +314,13 @@
     font-feature-settings: "cv11", "ss01";
   }
   ::selection {
-    background: var(--brand-200);
-    color: var(--ink);
+    background: var(--brand);
+    color: var(--brand-on);
   }
-  /* focus is always the glow ring */
+  /* focus is always the focus ring */
   :focus-visible {
     outline: none;
-    box-shadow: var(--sh-glow);
+    box-shadow: var(--sh-focus);
   }
   button:not(:disabled),
   [role="button"]:not([aria-disabled="true"]) {
@@ -315,8 +338,9 @@
 
 /* ---------- shared illustration pieces (ported from the F2 wireframes) ---------- */
 @layer components {
-  .hex-bg {
-    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='56' height='98' viewBox='0 0 56 98'%3E%3Cpath d='M28 66L0 50V16L28 0l28 16v34L28 66zm0-2l26-15V17L28 2 2 17v32l26 15z' fill='%23887a5a' fill-opacity='.08'/%3E%3C/svg%3E");
+  .berry-bg {
+    background-image: radial-gradient(circle, var(--berry-dot) 3.5px, transparent 4px), radial-gradient(circle, var(--berry-dot) 3.5px, transparent 4px);
+    background-size: 44px 38px; background-position: 0 0, 22px 19px;
   }
   .dawn-glow { position: absolute; width: 900px; height: 520px; border-radius: 50%; background: var(--dawn); filter: blur(110px); opacity: .32; pointer-events: none; }
   .two-tone .tone { color: var(--muted-text); }
@@ -330,16 +354,17 @@
 
   /* phone + Telegram chat */
   .phone { width: 300px; border-radius: 40px; padding: 10px; background: #111; box-shadow: var(--sh-lg), inset 0 0 0 1.5px #333; position: relative; flex-shrink: 0; }
-  .phone .screen { border-radius: 31px; overflow: hidden; background: var(--sunken); height: 600px; display: flex; flex-direction: column; position: relative; }
+  .phone .screen { border-radius: 31px; overflow: hidden; background: var(--sunken); color: var(--ink); height: 600px; display: flex; flex-direction: column; position: relative; }
   .phone .notch { position: absolute; top: 18px; left: 50%; transform: translateX(-50%); width: 90px; height: 24px; border-radius: 14px; background: #111; z-index: 3; }
   .phone .statusbar { height: 40px; flex-shrink: 0; display: flex; align-items: flex-end; justify-content: space-between; padding: 0 22px 4px; font: 600 12px/1 var(--f-text); background: var(--surface); }
   .chat-bg { background-color: var(--sunken); background-image: radial-gradient(circle at 1px 1px, color-mix(in srgb, var(--ink) 7%, transparent) 1px, transparent 0); background-size: 18px 18px; }
   .chat { display: flex; flex-direction: column; gap: 8px; padding: 10px; }
   .bubble { max-width: 86%; padding: 8px 11px; border-radius: 16px; font-size: 14px; line-height: 1.45; position: relative; box-shadow: 0 1px 1px rgb(0 0 0 / .06); }
   .bubble.bot { align-self: flex-start; background: var(--surface); border-bottom-left-radius: 6px; }
-  .bubble.me { align-self: flex-end; background: var(--brand-100); color: #1A1712; border-bottom-right-radius: 6px; }
+  /* the person's own bubble is light in both themes, so its words stay ink */
+  .bubble.me { align-self: flex-end; background: var(--brand-100); color: var(--ink-fixed); border-bottom-right-radius: 6px; }
   .bubble .time { font-size: 11px; color: var(--muted-text); text-align: right; margin-top: 2px; }
-  .bubble.me .time { color: rgb(26 23 18 / .74); }
+  .bubble.me .time { color: color-mix(in srgb, var(--ink-fixed) 74%, transparent); }
   .bubble.media { padding: 4px; } .bubble.media .cap { padding: 6px 8px 4px; }
   .bubble.media img { width: 100%; aspect-ratio: 4 / 3; object-fit: cover; border-radius: 12px; }
   .kb { display: grid; grid-template-columns: repeat(2, 1fr); gap: 4px; align-self: flex-start; width: 86%; }
@@ -347,7 +372,7 @@
   .kb > button:active, .kb > .tapped { transform: scale(.96); }
   .kb > .wide { grid-column: span 2; }
   .kb > .hot { background: var(--brand); color: var(--brand-on); box-shadow: var(--sh-glow); }
-  .kb > .tapped { background: var(--brand-600); color: var(--brand-on); }
+  .kb > .tapped { background: var(--brand-hover); color: var(--brand-on); }
   .sys { align-self: center; font-size: 12px; color: var(--muted-text); background: color-mix(in srgb, var(--surface) 70%, transparent); padding: 3px 10px; border-radius: 999px; }
   .msg-in { animation: msg-in var(--d-slow) var(--ease-enter) both; }
 

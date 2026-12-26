@@ -79,9 +79,10 @@ export function WeekGrid({ d, withImg = true, days = 7, className }: { d: Showca
     <div className={cn("wk", className)} style={{ gridTemplateColumns: `repeat(${days}, minmax(0, 1fr))` }}>
       {weekOf(d, days).map((day) => (
         <div key={day.date} className={cn("wk-col", day.today && "today")}>
-          <div className="flex items-baseline justify-between px-1 pt-0.5 pb-1 text-[11px] text-muted-foreground">
+          {/* on today's teal column the quiet grey is too faint (4.4:1): both words take the brand's text colour */}
+          <div className={cn("flex items-baseline justify-between px-1 pt-0.5 pb-1 text-[11px]", day.today ? "text-brand-text" : "text-muted-foreground")}>
             <span>{f.weekday(day.date)}</span>
-            <b className={cn("font-display text-base leading-none font-bold", day.today ? "text-brand-text" : "text-ink")}>{day.day}</b>
+            <b className={cn("font-display text-base leading-none font-bold", !day.today && "text-ink")}>{day.day}</b>
           </div>
           {day.posts.map((p, j) => (
             <div key={p.id} className="mc" style={{ ["--status-c" as string]: POST_STATUS_META[p.status].edge }}>
@@ -102,5 +103,5 @@ export function WeekGrid({ d, withImg = true, days = 7, className }: { d: Showca
 
 /** A box that keeps the space of an illustration while its data loads (or when there is none). */
 export function ArtPlaceholder({ className, children }: { className?: string; children?: ReactNode }) {
-  return <div className={cn("hex-bg grid place-items-center rounded-xl border border-dashed border-line bg-sunken text-sm text-muted-foreground", className)}>{children}</div>;
+  return <div className={cn("berry-bg grid place-items-center rounded-xl border border-dashed border-line bg-sunken text-sm text-muted-foreground", className)}>{children}</div>;
 }

@@ -18,6 +18,7 @@ import { Switch } from "@/components/ui/switch";
 import { api } from "@/lib/api";
 import { useAccounts, useProducts, useRegionFmt, useWorkPlatforms } from "@/lib/api/hooks";
 import { useOfferedLanguage } from "@/lib/api/use-system-settings";
+import { BRAND } from "@contentbee/shared/brand";
 import { formatMoney, formatNumber, formatTime } from "@contentbee/shared/rules/format";
 import { languages } from "@contentbee/shared/markets/languages";
 import { markets } from "@contentbee/shared/markets/registry";
@@ -151,7 +152,7 @@ export function RegionTab({ ws }: { ws: Workspace }) {
       <Section title="Caption languages" id="captions" sub="Each post gets a caption in every language here.">
         <div className="flex flex-wrap items-center gap-2">
           {caps.map((l) => (
-            <span key={l.code} className="inline-flex h-9 items-center gap-1.5 rounded-full border border-brand-600 bg-brand-tint/40 px-3 text-sm font-medium">
+            <span key={l.code} className="inline-flex h-9 items-center gap-1.5 rounded-full border border-brand-strong bg-brand-tint/40 px-3 text-sm font-medium">
               <span lang={l.code}>{l.native}</span>
               {l.code === ws.languages.default ? <Badge tone="brand" className="ml-0.5">Default</Badge> : (
                 <button type="button" aria-label={`Remove ${l.name}`} disabled={locked} className="-mr-1 grid size-6 place-items-center rounded-full hover:bg-sunken" onClick={() => setLangs(ws.languages.captions.filter((c) => c !== l.code), `caption languages (removed ${l.name})`, `${l.name} removed`)}><X className="size-3.5" aria-hidden /></button>
@@ -187,9 +188,9 @@ export function RegionTab({ ws }: { ws: Workspace }) {
         </div>
       </Section>
 
-      <Section title="Interface language" id="ui-lang" sub="The language of ContentBee's own screens.">
+      <Section title="Interface language" id="ui-lang" sub={`The language of ${BRAND.name}'s own screens.`}>
         <div role="radiogroup" aria-label="Interface language" className="grid gap-2 sm:grid-cols-3">
-          {languages.uiLanguages().map((l) => <button key={l.code} type="button" role="radio" aria-checked className="rounded-md border border-brand-600 bg-brand-tint/40 p-3 text-left text-sm font-semibold" onClick={() => toast(`ContentBee is in ${l.name}`)}>{l.native}</button>)}
+          {languages.uiLanguages().map((l) => <button key={l.code} type="button" role="radio" aria-checked className="rounded-md border border-brand-strong bg-brand-tint/40 p-3 text-left text-sm font-semibold" onClick={() => toast(`${BRAND.name} is in ${l.name}`)}>{l.native}</button>)}
           <button type="button" role="radio" aria-checked={false} disabled className="rounded-md border border-line p-3 text-left text-sm opacity-60"><b>Other languages</b><span className="block text-xs text-muted-foreground">Coming later</span></button>
         </div>
         <p className="flex items-center gap-2 text-sm text-muted-foreground"><Globe className="size-4" aria-hidden />Market pack: <b className="text-ink">{pack.name}</b>{soon > 0 && <> · {soon} local packs coming soon</>}</p>
@@ -199,7 +200,7 @@ export function RegionTab({ ws }: { ws: Workspace }) {
 }
 
 const WHERE: { id: AuditEvent["via"] | ""; label: string; tone?: "info" | "ai" }[] = [
-  { id: "", label: "All" }, { id: "web", label: "Web" }, { id: "telegram", label: "Telegram", tone: "info" }, { id: "ai", label: "AI", tone: "ai" }, { id: "autopilot", label: "Autopilot", tone: "ai" }, { id: "system", label: "ContentBee" },
+  { id: "", label: "All" }, { id: "web", label: "Web" }, { id: "telegram", label: "Telegram", tone: "info" }, { id: "ai", label: "AI", tone: "ai" }, { id: "autopilot", label: "Autopilot", tone: "ai" }, { id: "system", label: BRAND.name },
 ];
 
 export function AuditTab({ members }: { members: Member[] }) {
@@ -214,7 +215,7 @@ export function AuditTab({ members }: { members: Member[] }) {
     const csv = [["When", "Who", "Where", "What happened"], ...rows.map((a) => [a.at.replace("T", " "), a.who, WHERE.find((w) => w.id === a.via)?.label ?? a.via, a.what])].map((r) => r.map((c) => `"${c.replace(/"/g, '""')}"`).join(",")).join("\n");
     const el = document.createElement("a");
     el.href = URL.createObjectURL(new Blob([csv], { type: "text/csv" }));
-    el.download = "contentbee-audit-log.csv";
+    el.download = `${BRAND.slug}-audit-log.csv`;
     el.click();
     URL.revokeObjectURL(el.href);
     toast("Audit log exported", { description: `${rows.length} actions` });

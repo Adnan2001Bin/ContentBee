@@ -6,6 +6,7 @@ import { parseCount } from "../../lib/numbers";
 import { DriverError, uiLang, waitFor, type DriverCtx, type StepResult } from "../common";
 import { checkStop, keepItem, MAX_ITEMS, postLink, scrollSome, type TrendFormat } from "../trend-common";
 import { FACEBOOK, type FacebookSelectors } from "./selectors";
+import { BRAND } from "@contentbee/shared/brand";
 
 export const DRIVER_VERSION = "facebook.trends@3";
 
@@ -13,8 +14,8 @@ function trendPage(): FacebookSelectors {
   const sel = FACEBOOK[uiLang()];
   if (!sel) throw new DriverError("unsupported_language", "Facebook is set to a language the extension can't read yet. Switch Facebook to English and try again.");
   checkStop("Facebook");
-  if (sel.blockedUrl.test(location.pathname)) throw new DriverError("checkpoint", "Facebook is asking for a security check, so ContentBee stopped reading trends there. Open Facebook, finish what it asks, then press Resume in ContentBee.");
-  if (document.querySelector(sel.loginPassword)) throw new DriverError("not_logged_in", "You're not logged in to Facebook in this browser, so ContentBee stopped reading trends there. Log in, then press Resume in ContentBee.");
+  if (sel.blockedUrl.test(location.pathname)) throw new DriverError("checkpoint", `Facebook is asking for a security check, so ${BRAND.name} stopped reading trends there. Open Facebook, finish what it asks, then press Resume in ${BRAND.name}.`);
+  if (document.querySelector(sel.loginPassword)) throw new DriverError("not_logged_in", `You're not logged in to Facebook in this browser, so ${BRAND.name} stopped reading trends there. Log in, then press Resume in ${BRAND.name}.`);
   return sel;
 }
 

@@ -1,15 +1,17 @@
 // Builds the extension (X1).
 //   node scripts/build.mjs --mode=production   EXTENSION_API_ORIGIN=https://… required → dist/unpacked + zips
 //   node scripts/build.mjs --mode=dev          localhost allowed (default http://localhost:4000) → dist/unpacked
-//   node scripts/build.mjs --zip [--dev]       as above (dev with --dev or EXTENSION_DEV=1) + dist/contentbee-extension-<v>.zip
+//   node scripts/build.mjs --zip [--dev]       as above (dev with --dev or EXTENSION_DEV=1) + dist/<brand>-extension-<v>.zip
 // Options: --api-origin=<origin> (or EXTENSION_API_ORIGIN), --out=<dir>, EXTENSION_PUBLIC_KEY (manifest key for a stable
 // unpacked id; never in the store zip).
+// The name, the colours and the code's letters come from the brand config (packages/shared/src/brand.ts); the icon is
+// assets/icon.svg (the simplified mark, for small sizes).
 import { cp, mkdir, readFile, readdir, rm, stat, writeFile } from "node:fs/promises";
 import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { build } from "esbuild";
 import sharp from "sharp";
-import { manifestFor, resolveConfig } from "./config.mjs";
+import { fillBrand, manifestFor, resolveConfig } from "./config.mjs";
 import { zip } from "./zip.mjs";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -29,6 +31,9 @@ try {
   console.error(`Build refused: ${err.message}`);
   process.exit(1);
 }
+// brand.ts is TypeScript and pure data: bundle it in memory and import the result
+const bundled = await build({ entryPoints: [resolve(root, "../../packages/shared/src/brand.ts")], bundle: true, format: "esm", write: false, logLevel: "warning" });
+const { BRAND: brand } = await import(`data:text/javascript;base64,${Buffer.from(bundled.outputFiles[0].contents).toString("base64")}`);
 const pkg = JSON.parse(await readFile(join(root, "package.json"), "utf8"));
 const version = pkg.version;
 const out = resolve(root, args.out ?? "dist/unpacked");
@@ -49,9 +54,10 @@ await build({ ...common, entryPoints: [join(root, "src/runner/content.ts")], out
 await build({ ...common, entryPoints: [join(root, "src/runner/hook.ts")], outfile: join(out, "hook.js"), format: "iife" });
 
 await cp(join(root, "static"), out, { recursive: true });
+for (const f of await filesOf(join(root, "static"))) await writeFile(join(out, relative(join(root, "static"), f)), fillBrand(await readFile(f, "utf8"), brand));
 const svg = await readFile(join(root, "assets/icon.svg"));
 for (const size of [16, 32, 48, 128]) await sharp(svg, { density: 384 }).resize(size, size).png().toFile(join(out, "icons", `icon${size}.png`));
-await writeFile(join(out, "manifest.json"), JSON.stringify(manifestFor(cfg, version), null, 2));
+await writeFile(join(out, "manifest.json"), JSON.stringify(manifestFor(cfg, version, { brand }), null, 2));
 
 async function filesOf(dir) {
   const res = [];
@@ -67,7 +73,7 @@ async function writeZip(name, { store }) {
   for (const f of await filesOf(out)) {
     const rel = relative(out, f).split("\\").join("/");
     if (rel.endsWith(".map")) continue;
-    if (rel === "manifest.json") entries.push([rel, Buffer.from(JSON.stringify(manifestFor(cfg, version, { store }), null, 2))]);
+    if (rel === "manifest.json") entries.push([rel, Buffer.from(JSON.stringify(manifestFor(cfg, version, { store, brand }), null, 2))]);
     else entries.push([rel, await readFile(f)]);
   }
   const file = join(root, "dist", name);
@@ -75,6 +81,6 @@ async function writeZip(name, { store }) {
   console.log(`  ${relative(root, file)} (${Math.round((await stat(file)).size / 1024)} KB)`);
 }
 
-console.log(`Built ContentBee extension ${version} (${cfg.mode}) for ${cfg.apiOrigin} → ${relative(root, out)}`);
-if (wantsZip || cfg.mode === "production") await writeZip(`contentbee-extension-${version}.zip`, { store: false });
-if (cfg.mode === "production") await writeZip(`contentbee-extension-${version}-store.zip`, { store: true });
+console.log(`Built ${brand.extension} ${version} (${cfg.mode}) for ${cfg.apiOrigin} → ${relative(root, out)}`);
+if (wantsZip || cfg.mode === "production") await writeZip(`${brand.slug}-extension-${version}.zip`, { store: false });
+if (cfg.mode === "production") await writeZip(`${brand.slug}-extension-${version}-store.zip`, { store: true });
