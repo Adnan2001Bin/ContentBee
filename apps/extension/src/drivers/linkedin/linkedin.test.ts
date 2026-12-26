@@ -133,7 +133,8 @@ describe("the planner", () => {
     expect(first(publish({ account: me }))).toMatchObject({ url: composerUrl(me) });
     expect(first({ kind: "readMetrics", platform: "linkedin", account: page, postId: "p", url })).toMatchObject({ url, action: "metrics" });
     expect(first({ kind: "readComments", platform: "linkedin", account: page, posts: [{ postId: "p", url }], ...pace })).toMatchObject({ url, action: "comments" });
-    expect(first({ kind: "postReply", platform: "linkedin", account: page, url, comment: { id: "1", author: "Sam", start: "Hi" }, reply: "Yes", mode: "post" })).toMatchObject({ url: asPage(url, page), action: "reply" });
+    expect(first({ kind: "postReply", platform: "linkedin", account: page, url, comment: { id: "1", author: "Sam", start: "Hi" }, reply: "Yes", mode: "post" })).toMatchObject({ url: postListUrls(page)[0], action: "reply" });
+    expect(first({ kind: "postReply", platform: "linkedin", account: me, url, comment: { id: "1", author: "Sam", start: "Hi" }, reply: "Yes", mode: "post" })).toMatchObject({ url: asPage(url, me), action: "reply" });
     expect(accountsStep("linkedin")).toMatchObject({ platform: "linkedin", action: "accounts" });
   });
   it("Facebook and Instagram open the same pages as before", () => {
