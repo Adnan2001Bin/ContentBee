@@ -386,7 +386,11 @@ test("a profile post's results: the others who reacted, impressions from its ana
 
 const OWN_POST = `https://www.linkedin.com/feed/update/urn:li:share:${idAt(Date.UTC(2026, 11, 24, 7))}/`;
 const commentsJob = (o: Record<string, unknown> = {}) => ({ jobId: jid(), key: jid(), body: { kind: "readComments" as const, platform: "linkedin" as const, account: PAGE, posts: [{ postId: "p1", url: OWN_POST }], maxPages: 1, pauseMs: { min: 2_000, max: 2_400 }, dailyPages: 30, ...o } });
-const replyJob = (key: string, o: Record<string, unknown> = {}) => (scenario.replyList = true) && ({ jobId: jid(), key, body: { kind: "postReply" as const, platform: "linkedin" as const, account: PAGE, url: OWN_POST, comment: { id: C.sam, author: "Sam Sample", start: "Do you deliver to the old town" }, reply: "Yes, every Sunday until noon.", mode: "post" as const, ...o } });
+const replyJob = (key: string, o: Record<string, unknown> = {}) => {
+  // a Page answers from its admin list of posts
+  scenario.replyList = true;
+  return { jobId: jid(), key, body: { kind: "postReply" as const, platform: "linkedin" as const, account: PAGE, url: OWN_POST, comment: { id: C.sam, author: "Sam Sample", start: "Do you deliver to the old town" }, reply: "Yes, every Sunday until noon.", mode: "post" as const, ...o } };
+};
 
 test("comments on the own post: number, name, words and time; the Page's own comment left out, an answered one marked, nothing else about people", async () => {
   replies.push({ id: idAt(Date.UTC(2026, 11, 24, 11), 3), to: C.bob, as: "Bee Bakery", text: "Thank you, Bob!", path: "" });
